@@ -1,10 +1,12 @@
 import { maskCpf } from "@olimach/schemas";
 import { Badge, Button, cn } from "@olimach/ui";
-import { ClipboardList, Copy, Download, Eye, KeyRound, ListChecks, MessageCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { ClipboardList, Copy, Download, Eye, FileDown, KeyRound, ListChecks, MessageCircle, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { ConfirmDialog, Field, Modal, PageHeader, dbErrorMessage, inputClass } from "../components/ui";
 import { isAdminRole, useAuth } from "../lib/auth";
+import { useCompany } from "../lib/company";
+import type { ExamPdfVariant } from "../lib/exam-pdf";
 import { buildCsv } from "../lib/csv";
 import { phoneToWhatsapp } from "../lib/phone";
 import { SITE_URL } from "../lib/site-url";
@@ -371,6 +373,103 @@ function QuestionsDialog({ exam, canEdit, onChanged, onClose }: { exam: ExamRow;
 }
 
 /** Previa da prova como o aluno a ve. Nada e gravado: a correcao e simulada aqui, so para o admin conferir. */
+/** Carrega a logo (White Label ou padrao) como PNG/JPG para o PDF; WebP ou falha de rede ficam sem logo. */
+async function loadLogo(url: string | null): Promise<{ bytes: Uint8Array; type: "png" | "jpg" } | null> {
+  for (const src of [url, "/assets/brand/logo.png"]) {
+    if (!src) continue;
+    try {
+      const res = await fetch(src);
+      if (!res.ok) continue;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes[0] === 0x89 && bytes[1] === 0x50) return { bytes, type: "png" };
+      if (bytes[0] === 0xff && bytes[1] === 0xd8) return { bytes, type: "jpg" };
+    } catch {
+      // tenta a proxima
+    }
+  }
+  return null;
+}
+
+function ExamPdfDialog({ exam, onClose }: { exam: ExamRow; onClose: () => void }) {
+  const toast = useToast();
+  const { company } = useCompany();
+  const [busy, setBusy] = useState<ExamPdfVariant | null>(null);
+
+  async function download(variant: ExamPdfVariant) {
+    if (!supabase) return;
+    setBusy(variant);
+    try {
+      const { data, error } = await supabase
+        .from("exam_questions")
+        .select("id, position, text, exam_options(id, position, text, is_correct)")
+        .eq("exam_id", exam.id)
+        .order("position");
+      if (error) throw error;
+      const questions = (data ?? []) as unknown as QuestionRow[];
+      if (questions.length === 0) {
+        toast.error("Esta prova ainda não tem questões.");
+        return;
+      }
+      // pdf-lib so e carregado quando alguem baixa uma prova.
+      const { buildExamPdf, examPdfFileName } = await import("../lib/exam-pdf");
+      const pdf = await buildExamPdf(
+        {
+          title: exam.title,
+          courseName: exam.courses?.name ?? "",
+          instructions: exam.instructions ?? "",
+          passingScore: exam.passing_score,
+          timeLimitMinutes: exam.time_limit_minutes,
+          companyName: company.legalName || company.name,
+          logo: await loadLogo(company.logoUrl),
+          questions: questions.map((q) => ({
+            text: q.text,
+            options: [...q.exam_options].sort((a, b) => a.position - b.position).map((o) => ({ text: o.text, is_correct: o.is_correct })),
+          })),
+        },
+        variant,
+      );
+      const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = examPdfFileName(exam.title, variant);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      toast.success(variant === "student" ? "PDF da prova baixado." : "Gabarito baixado.");
+      onClose();
+    } catch {
+      toast.error("Não foi possível gerar o PDF. Tente novamente.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const option = (variant: ExamPdfVariant, title: string, description: string) => (
+    <button
+      type="button"
+      disabled={busy !== null}
+      onClick={() => void download(variant)}
+      className="flex w-full items-start gap-3 rounded-xl border border-line p-4 text-left hover:border-brand-500 hover:bg-canvas disabled:opacity-60"
+    >
+      <FileDown size={20} className="mt-0.5 shrink-0 text-navy-900" aria-hidden />
+      <span>
+        <span className="block text-sm font-semibold text-navy-900">{busy === variant ? "Gerando PDF..." : title}</span>
+        <span className="mt-0.5 block text-xs text-muted">{description}</span>
+      </span>
+    </button>
+  );
+
+  return (
+    <Modal title={`Baixar PDF: ${exam.title}`} description="Para aplicar a prova impressa." onClose={onClose}>
+      <div className="space-y-3">
+        {option("student", "Prova para o aluno", "Identificação do aluno, instruções, questões com alternativas e folha de respostas. Sem as respostas.")}
+        {option("answer-key", "Gabarito para correção", "Respostas corretas de cada questão. Uso do instrutor; não entregue ao aluno.")}
+      </div>
+    </Modal>
+  );
+}
+
 function ExamPreviewDialog({ exam, onClose }: { exam: ExamRow; onClose: () => void }) {
   const toast = useToast();
   const [questions, setQuestions] = useState<QuestionRow[] | null>(null);
@@ -480,6 +579,7 @@ function ExamsTab({ canEdit }: { canEdit: boolean }) {
   const [editing, setEditing] = useState<ExamRow | "new" | null>(null);
   const [questionsOf, setQuestionsOf] = useState<ExamRow | null>(null);
   const [previewOf, setPreviewOf] = useState<ExamRow | null>(null);
+  const [pdfOf, setPdfOf] = useState<ExamRow | null>(null);
   const [removing, setRemoving] = useState<ExamRow | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -553,6 +653,9 @@ function ExamsTab({ canEdit }: { canEdit: boolean }) {
                     <button type="button" onClick={() => setPreviewOf(e)} className="mr-1 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-navy-900 hover:bg-canvas">
                       <Eye size={14} aria-hidden /> Visualizar
                     </button>
+                    <button type="button" onClick={() => setPdfOf(e)} disabled={questionCount(e) === 0} title={questionCount(e) === 0 ? "Cadastre as questões primeiro" : "Baixar a prova em PDF para impressão"} className="mr-1 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-navy-900 hover:bg-canvas disabled:opacity-40">
+                      <FileDown size={14} aria-hidden /> PDF
+                    </button>
                     <button type="button" onClick={() => setQuestionsOf(e)} className="mr-1 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-navy-900 hover:bg-canvas">
                       <ListChecks size={14} aria-hidden /> Questões
                     </button>
@@ -584,6 +687,7 @@ function ExamsTab({ canEdit }: { canEdit: boolean }) {
         />
       )}
       {previewOf && <ExamPreviewDialog exam={previewOf} onClose={() => setPreviewOf(null)} />}
+      {pdfOf && <ExamPdfDialog exam={pdfOf} onClose={() => setPdfOf(null)} />}
       {questionsOf && <QuestionsDialog exam={questionsOf} canEdit={canEdit} onChanged={() => void load()} onClose={() => setQuestionsOf(null)} />}
       {removing && <ConfirmDialog title="Excluir prova?" message={`A prova "${removing.title}" e todas as suas questões serão apagadas.`} confirmLabel="Excluir" busy={busy} onConfirm={() => void remove()} onClose={() => !busy && setRemoving(null)} />}
     </section>
