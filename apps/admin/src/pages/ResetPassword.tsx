@@ -1,4 +1,4 @@
-import { newPasswordSchema } from "@olimach/schemas";
+import { PASSWORD_RULE_HINT, newPasswordSchema } from "@olimach/schemas";
 import { BrandLogo, Button, Card } from "@olimach/ui";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -68,7 +68,7 @@ export function ResetPassword() {
           </div>
         ) : (
           <form onSubmit={onSubmit} className="mt-6 space-y-4">
-            <p className="text-sm text-muted">Use pelo menos 10 caracteres, com letras e números.</p>
+            <p className="text-sm text-muted">{PASSWORD_RULE_HINT}</p>
             <div>
               <label htmlFor="new-password" className="text-sm font-semibold text-navy-900">
                 Nova senha
