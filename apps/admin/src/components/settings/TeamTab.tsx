@@ -97,8 +97,8 @@ function SetPasswordDialog({ member, onClose }: { member: Member; onClose: () =>
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Senha inválida.");
     setError(null);
     setBusy(true);
-    const { data, error: err } = await supabase.functions.invoke("set-user-password", {
-      body: { user_id: member.id, password: parsed.data, require_change: requireChange },
+    const { data, error: err } = await supabase.functions.invoke("invite-user", {
+      body: { action: "set_password", user_id: member.id, password: parsed.data, require_change: requireChange },
     });
     setBusy(false);
     if (err) {
