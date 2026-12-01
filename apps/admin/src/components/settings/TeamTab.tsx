@@ -1,10 +1,11 @@
-import { emailSchema, newPasswordSchema } from "@olimach/schemas";
+import { PASSWORD_RULE_HINT, emailSchema, newPasswordSchema } from "@olimach/schemas";
 import { Badge, Button } from "@olimach/ui";
-import { Dices, UserPlus } from "lucide-react";
+import { Copy, Dices, Eye, EyeOff, KeyRound, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { roleLabel, useAuth } from "../../lib/auth";
 import { functionErrorMessage } from "../../lib/functions";
+import { generatePassword } from "../../lib/password";
 import { supabase } from "../../lib/supabase";
 import { useToast } from "../../lib/toast";
 import { Field, Modal, dbErrorMessage, inputClass } from "../ui";
@@ -19,12 +20,121 @@ interface Member {
 
 
 
-/** Senha provisoria aleatoria (sem caracteres ambiguos), com letras e numeros. */
-function generatePassword(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-  const bytes = crypto.getRandomValues(new Uint8Array(14));
-  const raw = Array.from(bytes, (b) => chars[b % chars.length]).join("");
-  return `${raw.slice(0, 12)}${2 + (bytes[0]! % 8)}${chars[bytes[1]! % 24]}`;
+/** Campo de senha com mostrar/ocultar, gerar e copiar (usado no convite e em "Definir senha"). */
+function PasswordField({
+  id,
+  value,
+  onChange,
+  ...aria
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+}) {
+  const toast = useToast();
+  const [visible, setVisible] = useState(true);
+  return (
+    <div className="mt-1.5 flex gap-2">
+      <div className="relative min-w-0 flex-1">
+        <input
+          {...aria}
+          id={id}
+          type={visible ? "text" : "password"}
+          className={`${inputClass} !mt-0 pr-9 font-mono`}
+          autoComplete="new-password"
+          spellCheck={false}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((v) => !v)}
+          aria-label={visible ? "Ocultar senha" : "Mostrar senha"}
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-navy-900"
+        >
+          {visible ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
+        </button>
+      </div>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          onChange(generatePassword());
+          setVisible(true);
+        }}
+      >
+        <Dices size={14} aria-hidden /> Gerar
+      </Button>
+      <Button
+        variant="secondary"
+        disabled={!value}
+        aria-label="Copiar senha"
+        onClick={() => {
+          void navigator.clipboard.writeText(value).then(
+            () => toast.success("Senha copiada."),
+            () => toast.error("Não foi possível copiar."),
+          );
+        }}
+      >
+        <Copy size={14} aria-hidden />
+      </Button>
+    </div>
+  );
+}
+
+function SetPasswordDialog({ member, onClose }: { member: Member; onClose: () => void }) {
+  const toast = useToast();
+  const [password, setPassword] = useState(() => generatePassword());
+  const [requireChange, setRequireChange] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase) return;
+    const parsed = newPasswordSchema.safeParse(password);
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Senha inválida.");
+    setError(null);
+    setBusy(true);
+    const { data, error: err } = await supabase.functions.invoke("set-user-password", {
+      body: { user_id: member.id, password: parsed.data, require_change: requireChange },
+    });
+    setBusy(false);
+    if (err) {
+      setError(await functionErrorMessage(err, "Não foi possível alterar a senha."));
+      return;
+    }
+    const warning = (data as { warning?: string } | null)?.warning;
+    if (warning) toast.error(warning);
+    else toast.success(requireChange ? `Senha definida. ${member.name} vai trocá-la no próximo acesso.` : `Senha de ${member.name} alterada.`);
+    onClose();
+  }
+
+  return (
+    <Modal title={`Definir senha: ${member.name}`} description="A senha atual deixa de valer. Repasse a nova senha ao usuário por um canal seguro." onClose={onClose}>
+      <form onSubmit={onSubmit} noValidate className="space-y-4">
+        <Field label="Nova senha" error={error ?? undefined} hint={`${PASSWORD_RULE_HINT} Digite ou clique em Gerar.`}>
+          {(p) => <PasswordField {...p} value={password} onChange={setPassword} />}
+        </Field>
+        <label className="flex items-start gap-2 text-sm text-ink">
+          <input type="checkbox" className="mt-0.5" checked={requireChange} onChange={(e) => setRequireChange(e.target.checked)} />
+          <span>
+            Exigir que o usuário troque a senha no próximo acesso
+            <span className="block text-xs text-muted">Recomendado: assim só o próprio usuário conhece a senha definitiva.</span>
+          </span>
+        </label>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Salvando..." : "Definir senha"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
 }
 
 function InviteDialog({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
@@ -66,15 +176,8 @@ function InviteDialog({ onDone, onClose }: { onDone: () => void; onClose: () => 
         <Field label="E-mail" error={errors.email}>
           {(p) => <input {...p} type="email" className={inputClass} autoComplete="off" value={values.email} onChange={(e) => setValues((v) => ({ ...v, email: e.target.value }))} />}
         </Field>
-        <Field label="Senha provisória" error={errors.password} hint="Opcional. Mínimo de 10 caracteres, com letras e números. O usuário será obrigado a trocar no primeiro acesso; repasse a senha por um canal seguro.">
-          {(p) => (
-            <div className="mt-1.5 flex gap-2">
-              <input {...p} type="text" className={`${inputClass} !mt-0 min-w-0 flex-1 font-mono`} autoComplete="off" spellCheck={false} value={values.password} onChange={(e) => setValues((v) => ({ ...v, password: e.target.value }))} />
-              <Button variant="secondary" onClick={() => setValues((v) => ({ ...v, password: generatePassword() }))}>
-                <Dices size={14} aria-hidden /> Gerar
-              </Button>
-            </div>
-          )}
+        <Field label="Senha provisória" error={errors.password} hint={`Opcional. ${PASSWORD_RULE_HINT} O usuário será obrigado a trocar no primeiro acesso; repasse a senha por um canal seguro.`}>
+          {(p) => <PasswordField {...p} value={values.password} onChange={(password) => setValues((v) => ({ ...v, password }))} />}
         </Field>
         <Field label="Perfil" hint="Administradores gerenciam catálogo, equipe e revogações. Secretaria opera alunos, turmas e emissão.">
           {(p) => (
@@ -98,8 +201,9 @@ function InviteDialog({ onDone, onClose }: { onDone: () => void; onClose: () => 
 }
 
 export function TeamTab() {
-  const { session } = useAuth();
+  const { session, profile } = useAuth();
   const toast = useToast();
+  const [settingPassword, setSettingPassword] = useState<Member | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(Boolean(supabase));
   const [error, setError] = useState(false);
@@ -137,7 +241,7 @@ export function TeamTab() {
         </Button>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] border-collapse text-left">
+        <table className="w-full min-w-[640px] border-collapse text-left">
           <thead>
             <tr className="bg-canvas text-[10px] font-semibold text-[#253b57]">
               <th className="rounded-l-md border-y border-line px-2.5 py-3">Nome</th>
@@ -167,9 +271,18 @@ export function TeamTab() {
                   <td className="px-2.5 py-3">
                     <Badge tone={m.active ? "success" : "neutral"}>{m.active ? "Ativo" : "Inativo"}</Badge>
                   </td>
-                  <td className="px-2.5 py-3 text-right">
+                  <td className="whitespace-nowrap px-2.5 py-3 text-right">
+                    {!self && (m.role !== "super_admin" || profile?.role === "super_admin") && (
+                      <button
+                        type="button"
+                        onClick={() => setSettingPassword(m)}
+                        className="mr-1.5 inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-semibold text-navy-900 hover:bg-canvas"
+                      >
+                        <KeyRound size={13} aria-hidden /> Definir senha
+                      </button>
+                    )}
                     {self || m.role === "super_admin" ? (
-                      <span className="text-[10px] text-muted">-</span>
+                      !self && profile?.role === "super_admin" ? null : <span className="text-[10px] text-muted">-</span>
                     ) : (
                       <button type="button" onClick={() => void patch(m, { active: !m.active })} className="rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-semibold text-navy-900 hover:bg-canvas">
                         {m.active ? "Desativar" : "Reativar"}
@@ -190,6 +303,7 @@ export function TeamTab() {
         </table>
       </div>
       <p className="mt-4 text-[11px] text-muted">Você não altera o próprio perfil, e o sistema sempre mantém ao menos um administrador ativo.</p>
+      {settingPassword && <SetPasswordDialog member={settingPassword} onClose={() => setSettingPassword(null)} />}
       {inviting && (
         <InviteDialog
           onClose={() => setInviting(false)}

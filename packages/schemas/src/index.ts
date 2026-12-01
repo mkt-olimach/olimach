@@ -182,13 +182,16 @@ export const publicValidationRowSchema = z.object({
 });
 export type PublicValidationRow = z.infer<typeof publicValidationRowSchema>;
 
-/* Senha do admin: minimo de 10 caracteres, com letra e numero. O limite de 72 e o do bcrypt usado pelo Supabase Auth. */
+/* Senha do painel: minimo de 8 caracteres, com maiuscula, minuscula, numero e caractere especial. O limite de 72 e o do bcrypt usado pelo Supabase Auth. */
+export const PASSWORD_RULE_HINT = "Mínimo de 8 caracteres, com letra maiúscula, letra minúscula, número e caractere especial.";
 export const newPasswordSchema = z
   .string()
-  .min(10, "A senha deve ter pelo menos 10 caracteres.")
+  .min(8, "A senha deve ter pelo menos 8 caracteres.")
   .max(72, "A senha deve ter no máximo 72 caracteres.")
-  .regex(/[A-Za-z]/, "A senha deve ter pelo menos uma letra.")
-  .regex(/[0-9]/, "A senha deve ter pelo menos um número.");
+  .regex(/[A-Z]/, "A senha deve ter pelo menos uma letra maiúscula.")
+  .regex(/[a-z]/, "A senha deve ter pelo menos uma letra minúscula.")
+  .regex(/[0-9]/, "A senha deve ter pelo menos um número.")
+  .regex(/[^A-Za-z0-9]/, "A senha deve ter pelo menos um caractere especial (ex.: ! @ # $ %).");
 
 export const emailSchema = z.string().trim().email("Informe um e-mail válido.");
 

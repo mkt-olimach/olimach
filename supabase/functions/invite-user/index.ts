@@ -39,10 +39,11 @@ Deno.serve(async (request) => {
   if (!EMAIL.test(email) || email.length > 254) return fail(400, "invalid_email", "Informe um e-mail válido.");
   if (name.length < 2 || name.length > 120) return fail(400, "invalid_name", "Informe o nome (2 a 120 caracteres).");
   if (!ROLES.includes(role)) return fail(400, "invalid_role", "Papel inválido.");
-  // Senha provisoria (opcional): mesma regra do painel (10 a 72 caracteres, com letra e numero).
+  // Senha provisoria (opcional): mesma regra do painel (8 a 72 caracteres, maiuscula, minuscula, numero e especial).
   const password = typeof body.password === "string" && body.password.length > 0 ? body.password : null;
-  if (password && (password.length < 10 || password.length > 72 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password))) {
-    return fail(400, "invalid_password", "A senha deve ter de 10 a 72 caracteres, com letra e número.");
+  const strong = (p: string) => p.length >= 8 && p.length <= 72 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9]/.test(p);
+  if (password && !strong(password)) {
+    return fail(400, "invalid_password", "A senha deve ter de 8 a 72 caracteres, com letra maiúscula, letra minúscula, número e caractere especial.");
   }
   if (!password && !adminUrl) return fail(422, "not_configured", "Configure o segredo ADMIN_URL na função antes de convidar.");
 

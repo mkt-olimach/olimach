@@ -35,8 +35,8 @@ A funcao precisa de JWT (padrao): nao use `--no-verify-jwt`.
 
 ## invite-user
 
-Convida um usuario da equipe por e-mail (somente administrador). E o **unico** ponto do projeto que usa a
-`service_role` (necessaria para criar contas no Auth); a chave existe so no ambiente da funcao.
+Convida um usuario da equipe por e-mail (somente administrador). Junto com `set-user-password`, e um dos dois unicos
+pontos do projeto que usam a `service_role` (necessaria para criar contas no Auth); a chave existe so no ambiente da funcao.
 
 | Segredo | Exemplo | Para que |
 |---|---|---|
@@ -49,3 +49,17 @@ supabase functions deploy invite-user
 Fluxo: valida o JWT do chamador (`is_admin`), envia o convite (`inviteUserByEmail`) e cria o perfil (nome e papel).
 A pessoa abre o link, define a senha em `/redefinir-senha` e entra. Se a criacao do perfil falhar, a conta e removida.
 Configure o SMTP em Authentication > Emails e a URL do painel em Authentication > URL Configuration.
+
+## set-user-password
+
+Administrador define uma nova senha para outro usuario da equipe (digitada ou gerada no painel), em Configuracoes >
+Equipe > "Definir senha". Usa a `service_role` (`auth.admin.updateUserById`).
+
+```bash
+supabase functions deploy set-user-password --use-api --project-ref <ref>
+```
+
+Regras: valida o JWT do chamador (`is_admin`); nao altera a propria senha (isso e em Minha conta); so o super
+administrador altera a senha de outro super administrador; senha de 8 a 72 caracteres com maiuscula, minuscula,
+numero e caractere especial. Por padrao marca `must_change_password` (o usuario troca no proximo acesso), gravado com
+o JWT do chamador para o `audit_log` registrar quem forcou a senha. Sessoes ja abertas do usuario nao sao encerradas.
