@@ -9,6 +9,8 @@ import { isAdminRole, useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { useToast } from "../lib/toast";
 import { RichTextEditor } from "../components/RichTextEditor";
+import { COVER_PRESET, compressImage } from "../lib/image";
+import type { CompressedImage } from "../lib/image";
 
 interface CourseRow {
   id: string;
@@ -29,7 +31,8 @@ interface CourseRow {
 }
 
 const COVER_BUCKET = "course-covers";
-const COVER_MAX_BYTES = 2 * 1024 * 1024;
+/** Limite do arquivo escolhido; antes do envio a imagem e reduzida e convertida para WebP (ver lib/image). */
+const COVER_MAX_BYTES = 15 * 1024 * 1024;
 const COVER_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
 function coverUrl(path: string | null): string | null {
@@ -123,7 +126,7 @@ function CourseForm({
   function pickCover(file: File | undefined) {
     if (!file) return;
     if (!COVER_TYPES[file.type]) return setErrors((e) => ({ ...e, cover: "Use uma imagem PNG, JPG ou WebP." }));
-    if (file.size > COVER_MAX_BYTES) return setErrors((e) => ({ ...e, cover: "A imagem deve ter até 2 MB." }));
+    if (file.size > COVER_MAX_BYTES) return setErrors((e) => ({ ...e, cover: "A imagem deve ter até 15 MB." }));
     setErrors((e) => ({ ...e, cover: "" }));
     setCoverFile(file);
     setRemoveCover(false);
@@ -170,8 +173,16 @@ function CourseForm({
     let coverPath = removeCover ? null : previousCover;
     let uploaded: string | null = null;
     if (coverFile) {
-      const path = `${parsed.data.slug}-${Date.now()}.${COVER_TYPES[coverFile.type]}`;
-      const { error: uploadError } = await supabase.storage.from(COVER_BUCKET).upload(path, coverFile, { contentType: coverFile.type, cacheControl: "31536000" });
+      let image: CompressedImage;
+      try {
+        image = await compressImage(coverFile, COVER_PRESET);
+      } catch {
+        setBusy(false);
+        toast.error("Não foi possível ler a imagem de capa. Tente outro arquivo.");
+        return;
+      }
+      const path = `${parsed.data.slug}-${Date.now()}.${image.extension}`;
+      const { error: uploadError } = await supabase.storage.from(COVER_BUCKET).upload(path, image.blob, { contentType: image.type, cacheControl: "31536000" });
       if (uploadError) {
         setBusy(false);
         toast.error("Não foi possível enviar a imagem de capa. Tente novamente.");
@@ -309,7 +320,7 @@ function CourseForm({
           )}
         </Field>
 
-        <Field label="Imagem de capa" error={errors.cover} hint="PNG, JPG ou WebP, até 2 MB. Proporção sugerida 16:9 (ex.: 1280 x 720). Aparece no card do site.">
+        <Field label="Imagem de capa" error={errors.cover} hint="PNG, JPG ou WebP, até 15 MB. Proporção sugerida 16:9 (ex.: 1280 x 720). A imagem é reduzida e otimizada antes do envio. Aparece no card do site.">
           {(p) => (
             <div className="flex items-center gap-4">
               <div className="grid h-[88px] w-40 shrink-0 place-items-center overflow-hidden rounded-[10px] border border-dashed border-line bg-canvas text-muted">
