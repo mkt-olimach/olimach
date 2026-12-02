@@ -4,6 +4,8 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { PDFFont, PDFPage } from "pdf-lib";
 import QRCode from "qrcode";
 import { LOGO_PNG_BASE64 } from "./logo.ts";
+import { drawRichLine, layoutRichText, parseRichText, remainingBlocks, withLabel } from "./rich-text.ts";
+import type { Fonts } from "./rich-text.ts";
 import { LOGO_GRAY_PNG_BASE64 } from "./logo-gray.ts";
 
 export interface Signer {
@@ -102,55 +104,6 @@ export function wrapText(text: string, font: PDFFont, size: number, maxWidth: nu
   return lines;
 }
 
-/** Linha de paragrafo: `last` marca a ultima linha (alinhada a esquerda; as demais sao justificadas). */
-export interface TextLine {
-  text: string;
-  last: boolean;
-}
-
-/** Como wrapText, mas marca a ultima linha de cada paragrafo (linhas vazias separam paragrafos). */
-export function wrapParagraphs(text: string, font: PDFFont, size: number, maxWidth: number): TextLine[] {
-  const out: TextLine[] = [];
-  for (const paragraph of toWinAnsi(text).split(/\r?\n/)) {
-    const lines = wrapText(paragraph, font, size, maxWidth);
-    lines.forEach((line, i) => out.push({ text: line, last: i === lines.length - 1 }));
-  }
-  return out;
-}
-
-/** Reagrupa linhas ja quebradas em paragrafos (para requebrar com outra largura ou corpo). */
-function joinParagraphs(lines: TextLine[]): string {
-  const paragraphs: string[] = [];
-  let current: string[] = [];
-  for (const line of lines) {
-    if (line.text) current.push(line.text);
-    if (line.last) {
-      paragraphs.push(current.join(" "));
-      current = [];
-    }
-  }
-  if (current.length) paragraphs.push(current.join(" "));
-  return paragraphs.join("\n");
-}
-
-/** Desenha a linha justificada (espaco extra distribuido entre as palavras), exceto a ultima do paragrafo. */
-function drawJustified(page: PDFPage, line: TextLine, x: number, y: number, width: number, font: PDFFont, size: number, color = INK) {
-  const words = line.text.split(" ").filter(Boolean);
-  if (words.length === 0) return;
-  const natural = font.widthOfTextAtSize(line.text, size);
-  if (line.last || words.length === 1 || natural >= width) {
-    page.drawText(line.text, { x, y, size, font, color });
-    return;
-  }
-  const wordsWidth = words.reduce((sum, w) => sum + font.widthOfTextAtSize(w, size), 0);
-  const gap = (width - wordsWidth) / (words.length - 1);
-  let cx = x;
-  for (const word of words) {
-    page.drawText(word, { x: cx, y, size, font, color });
-    cx += font.widthOfTextAtSize(word, size) + gap;
-  }
-}
-
 function drawCentered(page: PDFPage, text: string, y: number, font: PDFFont, size: number, color = INK, spacing = 0) {
   const clean = toWinAnsi(text);
   const width = font.widthOfTextAtSize(clean, size) + spacing * Math.max(0, clean.length - 1);
@@ -221,6 +174,12 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
   doc.setProducer("Olimach");
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const regular = await doc.embedFont(StandardFonts.Helvetica);
+  const fonts: Fonts = {
+    regular,
+    bold,
+    italic: await doc.embedFont(StandardFonts.HelveticaOblique),
+    boldItalic: await doc.embedFont(StandardFonts.HelveticaBoldOblique),
+  };
   const embedImage = async (image: { bytes: Uint8Array; type: "png" | "jpg" } | null | undefined) => {
     if (!image) return null;
     try {
@@ -273,22 +232,26 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
   }
   y -= 12;
 
-  // Conteudo programatico; o que nao couber continua na segunda pagina.
+  // Conteudo programatico (texto rico do cadastro); o que nao couber continua na segunda pagina.
   const bodySize = 8.5;
   const lineHeight = 11;
-  const syllabus = data.syllabus.trim() || "Conteúdo programático não informado.";
-  const lines = wrapParagraphs(syllabus, regular, bodySize, textWidth);
-  const refText = data.technicalReference.trim() ? `Referência Técnica: ${data.technicalReference.trim()}` : "";
-  const refLines = refText ? wrapText(refText, regular, 8, textWidth) : [];
+  const blocks = parseRichText(data.syllabus.trim() || "Conteúdo programático não informado.");
+  const lines = layoutRichText(blocks, fonts, bodySize, textWidth, 2.5);
+  const refSize = 8;
+  const refLineHeight = 10;
+  const refBlocks = data.technicalReference.trim() ? withLabel(parseRichText(data.technicalReference.trim()), "Referência Técnica:") : [];
+  const refLines = layoutRichText(refBlocks, fonts, refSize, textWidth, 2);
+  const refHeight = refLines.reduce((sum, l) => sum + l.gapBefore + refLineHeight, 0);
   // bloco de carga horaria, referencia tecnica e datas (altura) + margem acima da grade de assinaturas
-  const infoHeight = 14 + (refLines.length ? refLines.length * 10 + 8 : 0) + 26 + 14 + 10;
+  const infoHeight = 14 + (refLines.length ? refHeight + 8 : 0) + 26 + 14 + 10;
   const frontFloor = 320 + infoHeight;
   front.drawText("CONTEÚDO:", { x: left, y, size: 9, font: bold, color: INK });
   y -= 14;
   let index = 0;
-  while (index < lines.length && y > frontFloor) {
-    const line = lines[index];
-    if (line?.text) drawJustified(front, line, left, y, textWidth, regular, bodySize);
+  while (index < lines.length && y - lines[index]!.gapBefore > frontFloor) {
+    const line = lines[index]!;
+    y -= line.gapBefore;
+    drawRichLine(front, line, left, y, textWidth, fonts, bodySize, INK);
     y -= lineHeight;
     index++;
   }
@@ -308,8 +271,9 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
   if (refLines.length) {
     y -= 4;
     for (const line of refLines) {
-      front.drawText(line, { x: left, y, size: 8, font: regular, color: INK });
-      y -= 10;
+      y -= line.gapBefore;
+      drawRichLine(front, line, left, y, textWidth, fonts, refSize, INK);
+      y -= refLineHeight;
     }
     y -= 4;
   }
@@ -356,7 +320,7 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
   // O restante e requebrado no corpo e na largura da continuacao (antes ia na largura da frente e vazava a borda).
   const nextSize = 10;
   const nextLineHeight = 14;
-  const rest = index < lines.length ? wrapParagraphs(joinParagraphs(lines.slice(index)), regular, nextSize, textWidth) : [];
+  const rest = index < lines.length ? layoutRichText(remainingBlocks(blocks, lines, index), fonts, nextSize, textWidth, 3.5) : [];
   let restIndex = 0;
   let pageNumber = 1;
   while (restIndex < rest.length) {
@@ -368,9 +332,12 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
     next.drawText(toWinAnsi(wrapText(data.courseName, regular, 10, textWidth)[0] ?? ""), { x: left, y: PAGE[1] - 84, size: 10, font: regular, color: GRAY });
     next.drawLine({ start: { x: left, y: PAGE[1] - 94 }, end: { x: right, y: PAGE[1] - 94 }, thickness: 0.7, color: ORANGE });
     let ty = PAGE[1] - 116;
+    let firstOnPage = true;
     while (restIndex < rest.length && ty > 70) {
-      const line = rest[restIndex];
-      if (line?.text) drawJustified(next, line, left, ty, textWidth, regular, nextSize);
+      const line = rest[restIndex]!;
+      if (!firstOnPage) ty -= line.gapBefore;
+      firstOnPage = false;
+      drawRichLine(next, line, left, ty, textWidth, fonts, nextSize, INK);
       ty -= nextLineHeight;
       restIndex++;
     }

@@ -8,6 +8,7 @@ import { ConfirmDialog, Field, Modal, PageHeader, dbErrorMessage, inputClass } f
 import { isAdminRole, useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { useToast } from "../lib/toast";
+import { RichTextEditor } from "../components/RichTextEditor";
 
 interface CourseRow {
   id: string;
@@ -346,11 +347,15 @@ function CourseForm({
           )}
         </Field>
 
-        <Field label="Conteúdo programático" error={errors.syllabus} hint="Impresso na frente do certificado; se não couber, continua na segunda página.">
-          {(p) => <textarea {...p} rows={6} className={cn(inputClass, "resize-y")} value={values.syllabus} onChange={(e) => set("syllabus", e.target.value)} />}
+        <Field label="Conteúdo programático" error={errors.syllabus} hint="Impresso na frente do certificado; se não couber, continua na segunda página. A formatação (negrito, listas, alinhamento) sai no PDF.">
+          {(p) => <RichTextEditor {...p} minHeight={180} value={values.syllabus} onChange={(html) => set("syllabus", html)} />}
         </Field>
-        <Field label="Referência técnica" error={errors.technical_reference} hint={`Normas e padrões em que o treinamento se baseia (ex.: NR 06, NR 18, NR 35). ${values.technical_reference.length}/1000 caracteres.`}>
-          {(p) => <textarea {...p} rows={3} maxLength={1000} className={cn(inputClass, "resize-y")} value={values.technical_reference} onChange={(e) => set("technical_reference", e.target.value)} />}
+        <Field
+          label="Referência técnica"
+          error={errors.technical_reference}
+          hint={`Normas e padrões em que o treinamento se baseia (ex.: NR 06, NR 18, NR 35). ${values.technical_reference.length}/1000 caracteres, contando a formatação.`}
+        >
+          {(p) => <RichTextEditor {...p} minHeight={72} value={values.technical_reference} onChange={(html) => set("technical_reference", html)} />}
         </Field>
 
         <label className="flex items-center gap-2.5 text-sm text-ink">

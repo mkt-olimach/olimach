@@ -1,0 +1,32 @@
+/* Conteudo do editor rico: o preflight do Tailwind zera listas e margens. */
+.rte-content p {
+  margin: 0 0 0.35em;
+  text-align: justify;
+  line-height: 1.55;
+}
+.rte-content p:last-child {
+  margin-bottom: 0;
+}
+.rte-content ul,
+.rte-content ol {
+  margin: 0 0 0.5em;
+  padding-left: 1.5em;
+}
+.rte-content ul {
+  list-style: disc;
+}
+.rte-content ol {
+  list-style: decimal;
+}
+.rte-content li > p {
+  margin: 0 0 0.2em;
+}
+.rte-content strong {
+  font-weight: 700;
+}
+.rte-content em {
+  font-style: italic;
+}
+.rte-content u {
+  text-decoration: underline;
+}
