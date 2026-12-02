@@ -6,10 +6,13 @@ import { ConfirmDialog, Field, Modal, PageHeader, dbErrorMessage, inputClass } f
 import { isAdminRole, useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { useToast } from "../lib/toast";
+import { GALLERY_PRESET, compressImage } from "../lib/image";
+import type { CompressedImage } from "../lib/image";
 
 const BUCKET = "gallery";
 const TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
-const MAX_BYTES = 5 * 1024 * 1024;
+/** Limite do arquivo escolhido; antes do envio a foto e reduzida e convertida para WebP (ver lib/image). */
+const MAX_BYTES = 25 * 1024 * 1024;
 const CHUNK = 100;
 
 interface GalleryRow {
@@ -26,22 +29,6 @@ const COLUMNS = "id, path, title, description, width, height, created_at";
 
 function publicUrl(path: string): string {
   return supabase?.storage.from(BUCKET).getPublicUrl(path).data.publicUrl ?? "";
-}
-
-function readSize(file: File): Promise<{ width: number; height: number } | null> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      resolve({ width: img.naturalWidth, height: img.naturalHeight });
-      URL.revokeObjectURL(url);
-    };
-    img.onerror = () => {
-      resolve(null);
-      URL.revokeObjectURL(url);
-    };
-    img.src = url;
-  });
 }
 
 function EditDialog({ row, onSaved, onClose }: { row: GalleryRow; onSaved: () => void; onClose: () => void }) {
@@ -120,7 +107,7 @@ export function Gallery() {
     const valid: File[] = [];
     for (const file of files) {
       if (!TYPES[file.type]) toast.error(`${file.name}: use PNG, JPG ou WebP.`);
-      else if (file.size > MAX_BYTES) toast.error(`${file.name}: a imagem deve ter no máximo 5 MB.`);
+      else if (file.size > MAX_BYTES) toast.error(`${file.name}: a imagem deve ter no máximo 25 MB.`);
       else valid.push(file);
     }
     if (valid.length === 0) return;
@@ -128,16 +115,21 @@ export function Gallery() {
     setProgress({ done: 0, total: valid.length });
     let ok = 0;
     for (const file of valid) {
-      const size = await readSize(file);
-      const path = `${crypto.randomUUID()}.${TYPES[file.type]}`;
-      if (!size) {
+      let image: CompressedImage | null = null;
+      try {
+        image = await compressImage(file, GALLERY_PRESET);
+      } catch {
+        image = null;
+      }
+      if (!image) {
         toast.error(`${file.name}: não foi possível ler a imagem.`);
       } else {
-        const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type, cacheControl: "31536000" });
+        const path = `${crypto.randomUUID()}.${image.extension}`;
+        const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, image.blob, { contentType: image.type, cacheControl: "31536000" });
         if (uploadError) {
           toast.error(`${file.name}: falha no envio.`);
         } else {
-          const { error } = await supabase.from("gallery_images").insert({ path, width: size.width, height: size.height, title: file.name.replace(/\.[^.]+$/, "").slice(0, 120) });
+          const { error } = await supabase.from("gallery_images").insert({ path, width: image.width, height: image.height, title: file.name.replace(/\.[^.]+$/, "").slice(0, 120) });
           if (error) {
             await supabase.storage.from(BUCKET).remove([path]);
             toast.error(`${file.name}: ${dbErrorMessage(error, {})}`);
@@ -239,7 +231,7 @@ export function Gallery() {
               <button type="button" className="font-semibold text-navy-900 underline" onClick={() => fileInput.current?.click()}>
                 escolha no computador
               </button>
-              . PNG, JPG ou WebP, até 5 MB cada.
+              . PNG, JPG ou WebP, até 25 MB cada; as fotos são reduzidas e otimizadas antes do envio.
             </p>
           )}
         </div>

@@ -2,12 +2,13 @@ import { cn } from "@olimach/ui";
 import { useState } from "react";
 import { ActivityTab } from "../components/settings/ActivityTab";
 import { AccountTab } from "../components/settings/AccountTab";
+import { ImagesTab } from "../components/settings/ImagesTab";
 import { SignersTab } from "../components/settings/SignersTab";
 import { TeamTab } from "../components/settings/TeamTab";
 import { PageHeader } from "../components/ui";
 import { isAdminRole, useAuth } from "../lib/auth";
 
-type Tab = "account" | "signers" | "team" | "activity";
+type Tab = "account" | "signers" | "team" | "activity" | "images";
 
 export function Settings() {
   const { profile } = useAuth();
@@ -20,6 +21,7 @@ export function Settings() {
           { id: "signers", label: "Assinaturas do certificado" },
           { id: "team", label: "Equipe" },
           { id: "activity", label: "Log de atividades" },
+          { id: "images", label: "Imagens" },
         ] as Array<{ id: Tab; label: string }>)
       : []),
   ];
@@ -45,6 +47,7 @@ export function Settings() {
       {tab === "signers" && isAdmin && <SignersTab />}
       {tab === "team" && isAdmin && <TeamTab />}
       {tab === "activity" && isAdmin && <ActivityTab />}
+      {tab === "images" && isAdmin && <ImagesTab />}
     </div>
   );
 }

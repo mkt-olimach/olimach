@@ -10,12 +10,13 @@ import { useCompany } from "../lib/company";
 import { isCepComplete, isPhoneComplete, maskCep, maskPhone, onlyDigits } from "../lib/masks";
 import { supabase } from "../lib/supabase";
 import { useToast } from "../lib/toast";
+import { FAVICON_PRESET, LOGO_PRESET, compressImage } from "../lib/image";
 
 const BUCKET = "branding";
 // PNG e JPG: sao os formatos que o gerador do PDF do certificado le.
 const LOGO_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg" };
 const FAVICON_TYPES: Record<string, string> = { "image/png": "png", "image/webp": "webp", "image/x-icon": "ico", "image/vnd.microsoft.icon": "ico" };
-const LOGO_MAX = 2 * 1024 * 1024;
+const LOGO_MAX = 8 * 1024 * 1024; // reduzida para PNG de ate 800 px antes do envio
 const FAVICON_MAX = 512 * 1024;
 
 interface CompanyRow {
@@ -79,7 +80,7 @@ function publicUrl(path: string | null): string | null {
 }
 
 /** Gera a versao em escala de cinza da logo (PNG com transparencia), usada como marca d'agua no certificado. */
-async function makeGrayLogo(file: File): Promise<Blob | null> {
+async function makeGrayLogo(file: Blob): Promise<Blob | null> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -344,10 +345,24 @@ export function WhiteLabel() {
     </Field>
   );
 
+  /** Envia a logo ou o favicon reduzidos (PNG; .ico vai como esta). */
   async function upload(file: File, kind: "logo" | "favicon", types: Record<string, string>): Promise<string | null> {
     if (!supabase) return null;
-    const path = `${kind}-${Date.now()}.${types[file.type]}`;
-    const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type, cacheControl: "31536000" });
+    let blob: Blob = file;
+    let type = file.type;
+    let extension = types[file.type];
+    if (file.type !== "image/x-icon" && file.type !== "image/vnd.microsoft.icon") {
+      try {
+        const image = await compressImage(file, kind === "logo" ? LOGO_PRESET : FAVICON_PRESET);
+        blob = image.blob;
+        type = image.type;
+        extension = image.extension;
+      } catch {
+        // nao conseguiu ler: envia o original
+      }
+    }
+    const path = `${kind}-${Date.now()}.${extension}`;
+    const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: type, cacheControl: "31536000" });
     return error ? null : path;
   }
 
@@ -431,7 +446,7 @@ export function WhiteLabel() {
             <div className="grid gap-6 md:grid-cols-2">
               <ImagePicker
                 label="Logo"
-                hint="PNG ou JPG, até 2 MB. PNG com fundo transparente funciona melhor. Também é usada no certificado."
+                hint="PNG ou JPG, até 8 MB (reduzida antes do envio). PNG com fundo transparente funciona melhor. Também é usada no certificado."
                 types={LOGO_TYPES}
                 maxBytes={LOGO_MAX}
                 currentUrl={publicUrl(row?.logo_path ?? null)}
