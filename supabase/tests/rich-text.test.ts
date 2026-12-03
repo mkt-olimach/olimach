@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { buildCertificatePdf } from "../functions/_shared/certificate-pdf";
-import { isRichText, layoutRichText, parseRichText, remainingBlocks, withLabel } from "../functions/_shared/rich-text";
+import { isRichText, layoutRichText, parseCssColor, parseRichText, remainingBlocks, withLabel } from "../functions/_shared/rich-text";
 import type { Fonts } from "../functions/_shared/rich-text";
 
 const text = (blocks: ReturnType<typeof parseRichText>) => blocks.map((b) => b.atoms.map((a) => a.text).join(" "));
@@ -22,6 +22,35 @@ describe("parseRichText", () => {
     expect(isRichText("1. Introdução")).toBe(false);
     expect(text(blocks)).toEqual(["1. Introdução", "2. Riscos"]);
     expect(blocks.every((b) => b.align === "justify" && b.marker === null)).toBe(true);
+  });
+
+  it("le cor do texto e realce (HTML do TipTap), aninhados e com fechamento", () => {
+    const html =
+      '<p>A <span style="color: #D64545">vermelho <mark data-color="#fff3a3" style="background-color: #fff3a3; color: inherit">realce</mark></span> ' +
+      '<mark>amarelo</mark> <span style="color: rgb(30, 99, 199)">azul</span> fim</p>';
+    const [block] = parseRichText(html);
+    const by = (t: string) => block!.atoms.find((a) => a.text === t)!;
+    expect(by("A").color).toBeUndefined();
+    expect(by("vermelho").color).toBe("#d64545");
+    expect(by("vermelho").highlight).toBeUndefined();
+    expect(by("realce")).toMatchObject({ color: "#d64545", highlight: "#fff3a3" });
+    expect(by("amarelo").highlight).toBe("#fff3a3");
+    expect(by("azul").color).toBe("#1e63c7");
+    expect(by("fim").color).toBeUndefined();
+    expect(by("fim").highlight).toBeUndefined();
+    expect([parseCssColor("#abc"), parseCssColor("inherit"), parseCssColor("red")]).toEqual(["#aabbcc", null, null]);
+  });
+
+  it("gera o PDF com cor e realce", async () => {
+    const syllabus = '<p><mark data-color="#d3f2de" style="background-color: #d3f2de; color: inherit">Módulo 1</mark> <span style="color: #1F9D55"><strong>destaque</strong></span></p>';
+    const doc = await PDFDocument.load(
+      await buildCertificatePdf({
+        code: "A1", studentName: "Aluno", cpfMasked: "***", courseName: "Curso", workloadHours: 8, theoryHours: 4, practiceHours: 4, technicalReference: "",
+        startDate: "2026-01-01", endDate: "2026-01-01", location: "Macaé", issuedAt: new Date(), expiresAt: null, syllabus, signers: [],
+        companyName: "Empresa", companyCnpj: "0", validationUrl: "https://x/validar/A1",
+      }),
+    );
+    expect(doc.getPageCount()).toBe(1);
   });
 
   it("le negrito, italico, sublinhado, alinhamento e entidades", () => {
