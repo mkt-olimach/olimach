@@ -41,6 +41,7 @@ async function loadImage(client: Client, bucket: string, path: string | null): P
 interface Person {
   name: string;
   qualification: string;
+  qualification_en?: string;
   registry: string;
   signature_path: string | null;
   sig_offset_x?: number;
@@ -52,6 +53,7 @@ async function toSigner(client: Client, person: Person): Promise<Signer> {
   return {
     name: person.name,
     qualification: person.qualification,
+    qualificationEn: person.qualification_en ?? "",
     registry: person.registry,
     signature: await loadImage(client, "signatures", person.signature_path),
     adjust: { x: person.sig_offset_x ?? 0, y: person.sig_offset_y ?? 0, scale: person.sig_scale ?? 1 },
@@ -108,13 +110,17 @@ Deno.serve(async (request) => {
   const companyLogoGray = await loadImage(client, "branding", company?.logo_gray_path ?? null);
 
   // Matricula com turma, curso, aluno e instrutores. A RLS so devolve dados para a equipe.
-  const { data: enrollment, error: enrollmentError } = await client
-    .from("enrollments")
-    .select(
-      "id, attendance_ok, approved, student:students(full_name, cpf), class:classes(start_date, end_date, location, course:courses(name, category, workload_hours, theory_hours, practice_hours, technical_reference, syllabus, validity_months))",
-    )
-    .eq("id", body.enrollment_id)
-    .maybeSingle();
+  // Campos em ingles (migracao 25); sem a migracao (erro 42703), emite so com os textos em portugues.
+  const courseColumns = "name, category, workload_hours, theory_hours, practice_hours, technical_reference, syllabus, validity_months";
+  const lookup = (columns: string) =>
+    client
+      .from("enrollments")
+      .select(`id, attendance_ok, approved, student:students(full_name, cpf), class:classes(start_date, end_date, location, course:courses(${columns}))`)
+      .eq("id", body.enrollment_id!)
+      .maybeSingle();
+  let lookupResult = await lookup(`${courseColumns}, name_en, syllabus_en, technical_reference_en`);
+  if (lookupResult.error?.code === "42703") lookupResult = await lookup(courseColumns);
+  const { data: enrollment, error: enrollmentError } = lookupResult;
   if (enrollmentError) return fail(500, "lookup_failed", "Não foi possível consultar a matrícula.");
   if (!enrollment) return fail(404, "not_found", "Matrícula não encontrada ou sem permissão.");
 
@@ -126,7 +132,7 @@ Deno.serve(async (request) => {
       start_date: string;
       end_date: string;
       location: string;
-      course: { name: string; category: string; workload_hours: number; theory_hours: number; practice_hours: number; technical_reference: string | null; syllabus: string | null; validity_months: number | null } | null;
+      course: { name: string; name_en?: string; syllabus_en?: string; technical_reference_en?: string; category: string; workload_hours: number; theory_hours: number; practice_hours: number; technical_reference: string | null; syllabus: string | null; validity_months: number | null } | null;
     } | null;
   };
   const student = row.student;
@@ -140,20 +146,24 @@ Deno.serve(async (request) => {
   if (existing && existing.length > 0) return fail(409, "already_issued", "Esta matrícula já tem um certificado válido. Revogue-o para reemitir.");
 
   // Assinaturas padrao (Configuracoes): engenheiro tecnico, diretoria e tecnico em seguranca.
-  const { data: signerRows, error: signerError } = await client.from("certificate_signers").select("role, name, qualification, registry, signature_path, sig_offset_x, sig_offset_y, sig_scale");
+  const signerColumns = "role, name, qualification, registry, signature_path, sig_offset_x, sig_offset_y, sig_scale";
+  let signerResult = await client.from("certificate_signers").select(`${signerColumns}, qualification_en`);
+  if (signerResult.error?.code === "42703") signerResult = await client.from("certificate_signers").select(signerColumns);
+  const { data: signerRows, error: signerError } = signerResult;
   if (signerError) return fail(500, "signers_failed", "Não foi possível consultar as assinaturas padrão.");
   const byRole = new Map((signerRows ?? []).map((r) => [r.role as string, r as Person]));
-  const ROLES: Array<[string, string]> = [
-    ["engineer", "Engenheiro técnico"],
-    ["director", "Diretoria"],
-    ["safety_technician", "Técnico em segurança"],
+  // Funcao em portugues e em ingles (certificado bilingue).
+  const ROLES: Array<[string, string, string]> = [
+    ["engineer", "Engenheiro técnico", "Technical Engineer"],
+    ["director", "Diretoria", "Director"],
+    ["safety_technician", "Técnico em segurança", "Safety Technician"],
   ];
   const missing = ROLES.filter(([role]) => !byRole.has(role)).map(([, label]) => label);
   if (missing.length > 0) {
     return fail(422, "signers_missing", `Configure as assinaturas padrão em Configurações antes de emitir. Faltam: ${missing.join(", ")}.`);
   }
-  const signers: Array<{ role: string; signer: Signer }> = [];
-  for (const [role, label] of ROLES) signers.push({ role: label, signer: await toSigner(client, byRole.get(role)!) });
+  const signers: Array<{ role: string; roleEn: string; signer: Signer }> = [];
+  for (const [role, label, labelEn] of ROLES) signers.push({ role: label, roleEn: labelEn, signer: await toSigner(client, byRole.get(role)!) });
 
   const { data: code, error: codeError } = await client.rpc("generate_certificate_code");
   if (codeError || typeof code !== "string") return fail(500, "code_failed", "Não foi possível gerar o código do certificado.");
@@ -179,16 +189,19 @@ Deno.serve(async (request) => {
       studentName: student.full_name,
       cpfMasked: maskCpf(student.cpf),
       courseName: course.name,
+      courseNameEn: course.name_en ?? "",
       workloadHours: course.workload_hours,
       theoryHours: course.theory_hours,
       practiceHours: course.practice_hours,
       technicalReference: course.technical_reference ?? "",
+      technicalReferenceEn: course.technical_reference_en ?? "",
       startDate: klass.start_date,
       endDate: klass.end_date,
       location: klass.location,
       issuedAt,
       expiresAt,
       syllabus: course.syllabus ?? "",
+      syllabusEn: course.syllabus_en ?? "",
       signers,
       companyName,
       companyCnpj,

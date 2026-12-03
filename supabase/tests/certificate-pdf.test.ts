@@ -79,6 +79,34 @@ describe("certificate-pdf", () => {
     expect(doc.getPageCount()).toBeGreaterThan(1);
   });
 
+  it("certificado bilingue: rotulos em portugues e ingles e campos em ingles do cadastro", async () => {
+    const bytes = await buildCertificatePdf(
+      sample({
+        courseNameEn: "NR-33 Safety and Health in Confined Spaces",
+        technicalReferenceEn: "<p>NR-33; NBR 16577 and OSHA 29 CFR 1910.146</p>",
+        syllabusEn: "<ol><li><p>Introduction</p></li><li><p>Confined space hazards</p></li></ol>",
+        signers: sample().signers.map((x, i) => ({ ...x, roleEn: ["Technical Engineer", "Director", "Safety Technician"][i], signer: { ...x.signer, qualificationEn: "Occupational Safety" } })),
+      }),
+    );
+    if (process.env.OLIMACH_SAMPLE_PDF_EN) writeFileSync(process.env.OLIMACH_SAMPLE_PDF_EN, bytes);
+    const doc = await PDFDocument.load(bytes);
+    // frente + pagina do conteudo em ingles
+    expect(doc.getPageCount()).toBe(2);
+  });
+
+  it("conteudo em ingles continua na mesma pagina em que o portugues termina", async () => {
+    const pt = Array.from({ length: 40 }, (_, i) => `${i + 1}. Tópico de estudo número ${i + 1} do programa`).join("\n");
+    const en = "<ol><li><p>Introduction</p></li><li><p>Confined space hazards</p></li><li><p>Rescue</p></li></ol>";
+    const doc = await PDFDocument.load(await buildCertificatePdf(sample({ syllabus: pt, syllabusEn: en })));
+    // frente + uma pagina com o fim do portugues e o ingles (antes: uma pagina para cada)
+    expect(doc.getPageCount()).toBe(2);
+  });
+
+  it("sem conteudo em ingles nao cria pagina extra", async () => {
+    const doc = await PDFDocument.load(await buildCertificatePdf(sample({ courseNameEn: "Confined Spaces", syllabusEn: "  " })));
+    expect(doc.getPageCount()).toBe(1);
+  });
+
   it("e deterministico no conteudo e o hash muda com o codigo", async () => {
     const a = await sha256Hex(await buildCertificatePdf(sample()));
     const b = await sha256Hex(await buildCertificatePdf(sample({ code: "B7K3M9XQ2P" })));

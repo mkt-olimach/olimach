@@ -40,6 +40,10 @@ const courseFields = {
   syllabus: z.string(),
   /** Normas e padroes de referencia, impressos no certificado. */
   technical_reference: z.string().trim().max(1000, "Use no maximo 1000 caracteres").default(""),
+  /** Versoes em ingles para o certificado bilingue (opcionais; vazio = usa o texto em portugues). */
+  name_en: z.string().trim().max(200, "Use no maximo 200 caracteres").default(""),
+  syllabus_en: z.string().default(""),
+  technical_reference_en: z.string().trim().max(1000, "Use no maximo 1000 caracteres").default(""),
   /** Texto de divulgacao exibido na landing. */
   description: z.string().trim().max(1000, "Use no maximo 1000 caracteres").default(""),
   /** Caminho da capa no bucket publico course-covers. */

@@ -13,6 +13,7 @@ interface SignerRow {
   role: Role;
   name: string;
   qualification: string;
+  qualification_en?: string;
   registry: string;
   signature_path: string | null;
   sig_offset_x: number;
@@ -29,10 +30,11 @@ interface Adjust {
 const DEFAULT_ADJUST: Adjust = { x: 0, y: 0, scale: 1 };
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
-const ROLES: Array<{ role: Role; label: string; qualificationHint: string; registryHint: string; registryRequired: boolean }> = [
-  { role: "engineer", label: "Engenheiro técnico", qualificationHint: "Ex.: Engenheiro de Segurança do Trabalho.", registryHint: "Ex.: CREA-RJ 000000.", registryRequired: true },
-  { role: "director", label: "Diretoria", qualificationHint: "Ex.: Diretor(a) Geral.", registryHint: "Opcional. Ex.: CPF ou cargo.", registryRequired: false },
-  { role: "safety_technician", label: "Técnico em segurança", qualificationHint: "Ex.: Técnico de Segurança do Trabalho.", registryHint: "Ex.: MTE 000000.", registryRequired: true },
+/** labelEn: funcao em ingles no certificado bilingue (igual a issue-certificate). */
+const ROLES: Array<{ role: Role; label: string; labelEn: string; qualificationHint: string; qualificationEnHint: string; registryHint: string; registryRequired: boolean }> = [
+  { role: "engineer", label: "Engenheiro técnico", labelEn: "Technical Engineer", qualificationEnHint: "Ex.: Occupational Safety Engineer.", qualificationHint: "Ex.: Engenheiro de Segurança do Trabalho.", registryHint: "Ex.: CREA-RJ 000000.", registryRequired: true },
+  { role: "director", label: "Diretoria", labelEn: "Director", qualificationEnHint: "Ex.: General Director.", qualificationHint: "Ex.: Diretor(a) Geral.", registryHint: "Opcional. Ex.: CPF ou cargo.", registryRequired: false },
+  { role: "safety_technician", label: "Técnico em segurança", labelEn: "Safety Technician", qualificationEnHint: "Ex.: Occupational Safety Technician.", qualificationHint: "Ex.: Técnico de Segurança do Trabalho.", registryHint: "Ex.: MTE 000000.", registryRequired: true },
 ];
 
 const MAX_SIGNATURE_BYTES = 1_000_000;
@@ -47,8 +49,10 @@ const LINE_W = 215;
 function SignatureStage({
   k,
   label,
+  labelEn = "",
   name,
   qualification,
+  qualificationEn = "",
   registry,
   imageUrl,
   adjust,
@@ -56,8 +60,10 @@ function SignatureStage({
 }: {
   k: number;
   label: string;
+  labelEn?: string;
   name: string;
   qualification: string;
+  qualificationEn?: string;
   registry: string;
   imageUrl: string | null;
   adjust: Adjust;
@@ -96,8 +102,9 @@ function SignatureStage({
   let ty = LINE_Y + 5;
   const lines: Array<{ key: string; value: string; size: number; step: number; className: string }> = [{ key: "n", value: name || "Nome completo", size: 9.5, step: 11, className: "font-bold text-ink" }];
   if (qualification) lines.push({ key: "q", value: qualification, size: 8, step: 10, className: "text-muted" });
+  if (qualificationEn) lines.push({ key: "qe", value: qualificationEn, size: 7.5, step: 9.5, className: "italic text-muted" });
   if (registry) lines.push({ key: "r", value: registry, size: 8, step: 10, className: "text-muted" });
-  lines.push({ key: "f", value: label.toUpperCase(), size: 7, step: 10, className: "font-bold text-navy-900" });
+  lines.push({ key: "f", value: (labelEn ? `${label} / ${labelEn}` : label).toUpperCase(), size: 7, step: 10, className: "font-bold text-navy-900" });
 
   return (
     <div
@@ -139,8 +146,10 @@ function SignatureStage({
 
 function AdjustDialog({
   label,
+  labelEn,
   name,
   qualification,
+  qualificationEn,
   registry,
   imageUrl,
   initial,
@@ -148,8 +157,10 @@ function AdjustDialog({
   onClose,
 }: {
   label: string;
+  labelEn: string;
   name: string;
   qualification: string;
+  qualificationEn: string;
   registry: string;
   imageUrl: string;
   initial: Adjust;
@@ -168,7 +179,7 @@ function AdjustDialog({
   return (
     <Modal wide title={`Ajustar assinatura: ${label}`} description="Arraste a assinatura ou use os controles. O resultado é exatamente como sai no certificado." onClose={onClose}>
       <div className="flex justify-center">
-        <SignatureStage k={1.6} label={label} name={name} qualification={qualification} registry={registry} imageUrl={imageUrl} adjust={adjust} onAdjust={setAdjust} />
+        <SignatureStage k={1.6} label={label} labelEn={labelEn} name={name} qualification={qualification} qualificationEn={qualificationEn} registry={registry} imageUrl={imageUrl} adjust={adjust} onAdjust={setAdjust} />
       </div>
       <p className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-muted">
         <Move size={13} aria-hidden /> A assinatura fica na frente da linha e dos textos.
@@ -195,9 +206,10 @@ function AdjustDialog({
   );
 }
 
-function SignerCard({ meta, row, onSaved }: { meta: (typeof ROLES)[number]; row: SignerRow | null; onSaved: () => void }) {
+function SignerCard({ meta, row, hasEnglish, onSaved }: { meta: (typeof ROLES)[number]; row: SignerRow | null; hasEnglish: boolean; onSaved: () => void }) {
   const toast = useToast();
-  const [values, setValues] = useState({ name: row?.name ?? "", qualification: row?.qualification ?? "", registry: row?.registry ?? "" });
+  const initial = () => ({ name: row?.name ?? "", qualification: row?.qualification ?? "", qualification_en: row?.qualification_en ?? "", registry: row?.registry ?? "" });
+  const [values, setValues] = useState(initial);
   const [file, setFile] = useState<File | null>(null);
   const [removeSignature, setRemoveSignature] = useState(false);
   const [currentUrl, setCurrentUrl] = useState<string | null>(null);
@@ -209,7 +221,7 @@ function SignerCard({ meta, row, onSaved }: { meta: (typeof ROLES)[number]; row:
   const signaturePath = row?.signature_path ?? null;
 
   useEffect(() => {
-    setValues({ name: row?.name ?? "", qualification: row?.qualification ?? "", registry: row?.registry ?? "" });
+    setValues({ name: row?.name ?? "", qualification: row?.qualification ?? "", qualification_en: row?.qualification_en ?? "", registry: row?.registry ?? "" });
     setFile(null);
     setRemoveSignature(false);
     setAdjust({ x: row?.sig_offset_x ?? 0, y: row?.sig_offset_y ?? 0, scale: row?.sig_scale ?? 1 });
@@ -248,7 +260,9 @@ function SignerCard({ meta, row, onSaved }: { meta: (typeof ROLES)[number]; row:
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!supabase) return;
-    const parsed = personInputSchema.safeParse({ ...values, registry: values.registry.trim() || (meta.registryRequired ? "" : "-") });
+    const qualificationEn = values.qualification_en.trim();
+    if (qualificationEn.length > 200) return setErrors({ qualification_en: "Use no máximo 200 caracteres." });
+    const parsed = personInputSchema.safeParse({ name: values.name, qualification: values.qualification, registry: values.registry.trim() || (meta.registryRequired ? "" : "-") });
     if (!parsed.success) {
       const next: Record<string, string> = {};
       for (const issue of parsed.error.issues) next[String(issue.path[0])] ??= issue.message;
@@ -271,7 +285,7 @@ function SignerCard({ meta, row, onSaved }: { meta: (typeof ROLES)[number]; row:
     const registry = parsed.data.registry === "-" ? "" : parsed.data.registry;
     const { error } = await supabase
       .from("certificate_signers")
-      .upsert({ role: meta.role, name: parsed.data.name, qualification: parsed.data.qualification, registry, signature_path: nextPath, sig_offset_x: adjust.x, sig_offset_y: adjust.y, sig_scale: adjust.scale, updated_at: new Date().toISOString() });
+      .upsert({ role: meta.role, name: parsed.data.name, qualification: parsed.data.qualification, ...(hasEnglish ? { qualification_en: qualificationEn } : {}), registry, signature_path: nextPath, sig_offset_x: adjust.x, sig_offset_y: adjust.y, sig_scale: adjust.scale, updated_at: new Date().toISOString() });
     setBusy(false);
     if (error) {
       if (file && nextPath) await supabase.storage.from("signatures").remove([nextPath]);
@@ -298,6 +312,11 @@ function SignerCard({ meta, row, onSaved }: { meta: (typeof ROLES)[number]; row:
         <Field label="Qualificação" error={errors.qualification} hint={meta.qualificationHint}>
           {(p) => <input {...p} className={inputClass} autoComplete="off" value={values.qualification} onChange={(e) => setValues((v) => ({ ...v, qualification: e.target.value }))} />}
         </Field>
+        {hasEnglish && (
+          <Field label="Qualificação em inglês" error={errors.qualification_en} hint={`Opcional, para o certificado bilíngue. ${meta.qualificationEnHint}`}>
+            {(p) => <input {...p} className={inputClass} autoComplete="off" maxLength={200} value={values.qualification_en} onChange={(e) => setValues((v) => ({ ...v, qualification_en: e.target.value }))} />}
+          </Field>
+        )}
         <Field label="Registro profissional" error={errors.registry} hint={meta.registryHint}>
           {(p) => <input {...p} className={inputClass} autoComplete="off" value={values.registry} onChange={(e) => setValues((v) => ({ ...v, registry: e.target.value }))} />}
         </Field>
@@ -339,12 +358,14 @@ function SignerCard({ meta, row, onSaved }: { meta: (typeof ROLES)[number]; row:
       </div>
       <div className="self-start">
         <p className="mb-1.5 text-xs font-semibold text-navy-900">Pré-visualização</p>
-        <SignatureStage k={1} label={meta.label} name={values.name} qualification={values.qualification} registry={values.registry} imageUrl={shown} adjust={adjust} />
+        <SignatureStage k={1} label={meta.label} labelEn={meta.labelEn} name={values.name} qualification={values.qualification} qualificationEn={values.qualification_en} registry={values.registry} imageUrl={shown} adjust={adjust} />
         {adjusting && shown && (
           <AdjustDialog
             label={meta.label}
+            labelEn={meta.labelEn}
             name={values.name}
             qualification={values.qualification}
+            qualificationEn={values.qualification_en}
             registry={values.registry}
             imageUrl={shown}
             initial={adjust}
@@ -370,12 +391,19 @@ export function SignersTab() {
   const [rows, setRows] = useState<SignerRow[] | null>(null);
   const [failed, setFailed] = useState(false);
 
+  const [hasEnglish, setHasEnglish] = useState(true);
+
   const load = useCallback(async () => {
     if (!supabase) return;
-    const { data, error } = await supabase.from("certificate_signers").select("role, name, qualification, registry, signature_path, sig_offset_x, sig_offset_y, sig_scale");
-    if (error) return setFailed(true);
+    const columns = "role, name, qualification, registry, signature_path, sig_offset_x, sig_offset_y, sig_scale";
+    let result = await supabase.from("certificate_signers").select(`${columns}, qualification_en`);
+    // 42703: migracao dos campos em ingles (25) ainda nao aplicada.
+    const english = result.error?.code !== "42703";
+    if (!english) result = await supabase.from("certificate_signers").select(columns);
+    setHasEnglish(english);
+    if (result.error) return setFailed(true);
     setFailed(false);
-    setRows((data ?? []) as SignerRow[]);
+    setRows((result.data ?? []) as unknown as SignerRow[]);
   }, []);
 
   useEffect(() => {
@@ -391,7 +419,7 @@ export function SignersTab() {
         Todo certificado sai com quatro campos de assinatura: o do aluno (em branco, com o nome abaixo) e estes três, que valem para todos os certificados emitidos a partir de agora. Certificados já emitidos não mudam.
       </p>
       {ROLES.map((meta) => (
-        <SignerCard key={meta.role} meta={meta} row={rows.find((r) => r.role === meta.role) ?? null} onSaved={() => void load()} />
+        <SignerCard key={meta.role} meta={meta} row={rows.find((r) => r.role === meta.role) ?? null} hasEnglish={hasEnglish} onSaved={() => void load()} />
       ))}
     </div>
   );
