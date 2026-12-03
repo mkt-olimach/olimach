@@ -382,7 +382,7 @@ function CourseForm({
           )}
         </Field>
 
-        <Field label="Conteúdo programático" error={errors.syllabus} hint="Impresso na frente do certificado; se não couber, continua na segunda página. A formatação (negrito, listas, alinhamento) sai no PDF.">
+        <Field label="Conteúdo programático" error={errors.syllabus} hint="Impresso na frente do certificado; se não couber, continua na segunda página. A formatação (negrito, cores, realce, listas, alinhamento) sai no PDF.">
           {(p) => <RichTextEditor {...p} minHeight={180} value={values.syllabus} onChange={(html) => set("syllabus", html)} />}
         </Field>
         <Field

@@ -30,3 +30,8 @@
 .rte-content u {
   text-decoration: underline;
 }
+.rte-content mark {
+  border-radius: 2px;
+  padding: 0 1px;
+  color: inherit;
+}

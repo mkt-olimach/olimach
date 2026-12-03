@@ -1,7 +1,8 @@
 // Texto rico do cadastro de cursos (HTML do editor do painel) para o PDF do certificado.
 // Sem DOM e sem dependencias (roda no Deno e no Node). Entende so o que o editor produz: <p>, <br>, <strong>/<b>,
-// <em>/<i>, <u>, <ul>, <ol>, <li> e text-align. Qualquer outra marcacao e ignorada (o texto dela e mantido).
+// <em>/<i>, <u>, <ul>, <ol>, <li>, text-align, cor do texto (<span style="color">) e realce (<mark>). Qualquer outra marcacao e ignorada (o texto dela e mantido).
 // Texto simples (cursos cadastrados antes do editor) vira um paragrafo por linha.
+import { rgb } from "pdf-lib";
 import type { PDFFont, PDFPage, RGB } from "pdf-lib";
 
 export type Align = "left" | "center" | "right" | "justify";
@@ -10,6 +11,41 @@ export interface Style {
   bold: boolean;
   italic: boolean;
   underline: boolean;
+  /** Cor do texto (#rrggbb); sem valor = cor padrao do PDF. */
+  color?: string;
+  /** Cor do realce (marca-texto, #rrggbb). */
+  highlight?: string;
+}
+
+/** Realce sem cor definida (<mark> simples): amarelo. */
+export const DEFAULT_HIGHLIGHT = "#fff3a3";
+
+/** Normaliza #rgb, #rrggbb ou rgb(r, g, b) para #rrggbb; qualquer outro valor (inherit, nomes) vira null. */
+export function parseCssColor(value: string | undefined | null): string | null {
+  if (!value) return null;
+  const v = value.trim().toLowerCase();
+  let m = /^#([0-9a-f]{3})$/.exec(v);
+  if (m) return `#${m[1]!.split("").map((c) => c + c).join("")}`;
+  m = /^#([0-9a-f]{6})$/.exec(v);
+  if (m) return `#${m[1]}`;
+  m = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/.exec(v);
+  if (m) return `#${[m[1], m[2], m[3]].map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0")).join("")}`;
+  return null;
+}
+
+export function hexToRgb(hex: string): RGB {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
+/** Cor do texto no atributo style (ignora background-color). */
+function textColorOf(attrs: string): string | null {
+  return parseCssColor(/(?:^|[\s;"'])color\s*:\s*([^;"']+)/i.exec(attrs)?.[1]);
+}
+
+/** Cor do realce: background-color no style ou data-color. */
+function highlightOf(attrs: string): string | null {
+  return parseCssColor(/background(?:-color)?\s*:\s*([^;"']+)/i.exec(attrs)?.[1]) ?? parseCssColor(/data-color="([^"]+)"/i.exec(attrs)?.[1]);
 }
 
 /** Pedaco de texto com um estilo. `space` = ha espaco antes dele; `br` = quebra de linha forcada. */
@@ -92,13 +128,27 @@ export function parseRichText(input: string, defaultAlign: Align = "justify"): B
   }
 
   const marks = { bold: 0, italic: 0, underline: 0 };
+  /** Pilhas de <span>/<mark>: cada abertura empilha (mesmo sem cor), cada fechamento desempilha. */
+  const colors: Array<string | null> = [];
+  const highlights: Array<string | null> = [];
+  const top = (stack: Array<string | null>) => {
+    for (let i = stack.length - 1; i >= 0; i--) if (stack[i]) return stack[i]!;
+    return undefined;
+  };
   const lists: Array<{ ordered: boolean; count: number }> = [];
   let current: Block | null = null;
   /** O <li> acabou de abrir: o primeiro <p> dentro dele usa o bloco do item (com marcador). */
   let liFresh = false;
   let pendingSpace = false;
 
-  const style = (): Style => ({ bold: marks.bold > 0, italic: marks.italic > 0, underline: marks.underline > 0 });
+  const style = (): Style => {
+    const st: Style = { bold: marks.bold > 0, italic: marks.italic > 0, underline: marks.underline > 0 };
+    const color = top(colors);
+    const highlight = top(highlights);
+    if (color) st.color = color;
+    if (highlight) st.highlight = highlight;
+    return st;
+  };
   const open = (align: Align | null, marker: string | null) => {
     current = { atoms: [], align: align ?? defaultAlign, depth: lists.length, marker };
     blocks.push(current);
@@ -134,6 +184,20 @@ export function parseRichText(input: string, defaultAlign: Align = "justify"): B
         break;
       case "u":
         marks.underline += isClose ? -1 : 1;
+        break;
+      case "span":
+      case "font":
+        if (isClose) colors.pop();
+        else colors.push(textColorOf(attrs) ?? parseCssColor(/\bcolor="([^"]+)"/i.exec(attrs)?.[1]));
+        break;
+      case "mark":
+        if (isClose) {
+          highlights.pop();
+          colors.pop();
+        } else {
+          highlights.push(highlightOf(attrs) ?? DEFAULT_HIGHLIGHT);
+          colors.push(textColorOf(attrs));
+        }
         break;
       case "ul":
       case "ol":
@@ -285,18 +349,24 @@ export function drawRichLine(page: PDFPage, line: Line, x: number, y: number, wi
   else if (line.align === "right") cx = left + available - natural;
   else if (line.align === "justify" && !line.last && gaps > 0 && natural < available) space = spaceWidth + (available - natural) / gaps;
 
+  // Realce: faixa atras do texto (da descendente ate acima das maiusculas).
+  const mark = (fromX: number, w: number, hex: string) => page.drawRectangle({ x: fromX, y: y - size * 0.24, width: w, height: size * 1.12, color: hexToRgb(hex) });
   line.atoms.forEach((atom, i) => {
+    const ink = atom.color ? hexToRgb(atom.color) : color;
     if (i > 0 && atom.space) {
-      // sublinhado continuo entre palavras sublinhadas
-      if (atom.underline && line.atoms[i - 1]!.underline) {
-        page.drawLine({ start: { x: cx, y: y - 1.2 }, end: { x: cx + space, y: y - 1.2 }, thickness: size / 16, color });
+      const prev = line.atoms[i - 1]!;
+      // realce e sublinhado continuos entre palavras com o mesmo estilo
+      if (atom.highlight && prev.highlight === atom.highlight) mark(cx, space, atom.highlight);
+      if (atom.underline && prev.underline) {
+        page.drawLine({ start: { x: cx, y: y - 1.2 }, end: { x: cx + space, y: y - 1.2 }, thickness: size / 16, color: ink });
       }
       cx += space;
     }
     const font = fontFor(fonts, atom);
     const w = atomWidth(fonts, atom, size);
-    page.drawText(atom.text, { x: cx, y, size, font, color });
-    if (atom.underline) page.drawLine({ start: { x: cx, y: y - 1.2 }, end: { x: cx + w, y: y - 1.2 }, thickness: size / 16, color });
+    if (atom.highlight) mark(cx, w, atom.highlight);
+    page.drawText(atom.text, { x: cx, y, size, font, color: ink });
+    if (atom.underline) page.drawLine({ start: { x: cx, y: y - 1.2 }, end: { x: cx + w, y: y - 1.2 }, thickness: size / 16, color: ink });
     cx += w;
   });
 }
