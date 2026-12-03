@@ -1,9 +1,9 @@
 import { courseInputSchema, slugify } from "@olimach/schemas";
 import type { CourseCategory } from "@olimach/schemas";
 import { Badge, Button, cn } from "@olimach/ui";
-import { ImagePlus, Pencil, Plus, Power, Search, Trash2 } from "lucide-react";
+import { FileDown, FileSpreadsheet, ImagePlus, Languages, Pencil, Plus, Power, Search, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { ConfirmDialog, Field, Modal, PageHeader, dbErrorMessage, inputClass } from "../components/ui";
 import { isAdminRole, useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
@@ -11,6 +11,8 @@ import { useToast } from "../lib/toast";
 import { RichTextEditor } from "../components/RichTextEditor";
 import { COVER_PRESET, compressImage } from "../lib/image";
 import type { CompressedImage } from "../lib/image";
+import { useCompany } from "../lib/company";
+import { downloadBlob, loadLogo } from "../lib/download";
 
 interface CourseRow {
   id: string;
@@ -23,6 +25,9 @@ interface CourseRow {
   practice_hours: number;
   syllabus: string;
   technical_reference: string;
+  name_en: string;
+  syllabus_en: string;
+  technical_reference_en: string;
   description: string;
   cover_path: string | null;
   modality: "presencial" | "online" | "hibrido";
@@ -46,7 +51,10 @@ const categoryLabel: Record<CourseCategory, string> = {
   parceria: "Parceria",
 };
 const modalityLabel = { presencial: "Presencial", online: "Online", hibrido: "Híbrido" } as const;
-const COLUMNS = "id, slug, name, category, nr_code, workload_hours, theory_hours, practice_hours, syllabus, technical_reference, description, cover_path, modality, validity_months, active";
+const BASE_COLUMNS = "id, slug, name, category, nr_code, workload_hours, theory_hours, practice_hours, syllabus, technical_reference, description, cover_path, modality, validity_months, active";
+/** Campos em ingles (migracao 25). Sem a migracao aplicada, o painel segue funcionando sem eles. */
+const EN_COLUMNS = "name_en, syllabus_en, technical_reference_en";
+const EN_KEYS = ["name_en", "syllabus_en", "technical_reference_en"] as const;
 
 interface FormState {
   name: string;
@@ -59,6 +67,9 @@ interface FormState {
   validity_months: string;
   syllabus: string;
   technical_reference: string;
+  name_en: string;
+  syllabus_en: string;
+  technical_reference_en: string;
   description: string;
   active: boolean;
 }
@@ -74,6 +85,9 @@ const blank: FormState = {
   validity_months: "",
   syllabus: "",
   technical_reference: "",
+  name_en: "",
+  syllabus_en: "",
+  technical_reference_en: "",
   description: "",
   active: true,
 };
@@ -89,6 +103,9 @@ const fromRow = (c: CourseRow): FormState => ({
   validity_months: c.validity_months != null ? String(c.validity_months) : "",
   syllabus: c.syllabus,
   technical_reference: c.technical_reference,
+  name_en: c.name_en ?? "",
+  syllabus_en: c.syllabus_en ?? "",
+  technical_reference_en: c.technical_reference_en ?? "",
   description: c.description,
   active: c.active,
 });
@@ -96,11 +113,13 @@ const fromRow = (c: CourseRow): FormState => ({
 function CourseForm({
   course,
   existingSlugs,
+  hasEnglish,
   onSaved,
   onClose,
 }: {
   course: CourseRow | null;
   existingSlugs: Set<string>;
+  hasEnglish: boolean;
   onSaved: () => void;
   onClose: () => void;
 }) {
@@ -151,6 +170,9 @@ function CourseForm({
       practice_hours: practiceHours,
       syllabus: values.syllabus,
       technical_reference: values.technical_reference,
+      name_en: values.name_en,
+      syllabus_en: values.syllabus_en,
+      technical_reference_en: values.technical_reference_en,
       description: values.description,
       modality: values.modality,
       validity_months: values.validity_months === "" ? null : Number(values.validity_months),
@@ -192,7 +214,9 @@ function CourseForm({
       coverPath = path;
     }
 
-    const payload = { ...parsed.data, cover_path: coverPath };
+    const data: Partial<typeof parsed.data> = { ...parsed.data };
+    if (!hasEnglish) for (const key of EN_KEYS) delete data[key];
+    const payload = { ...data, cover_path: coverPath };
     const { error } = course
       ? await supabase.from("courses").update(payload).eq("id", course.id)
       : await supabase.from("courses").insert(payload);
@@ -369,6 +393,28 @@ function CourseForm({
           {(p) => <RichTextEditor {...p} minHeight={72} value={values.technical_reference} onChange={(html) => set("technical_reference", html)} />}
         </Field>
 
+        {hasEnglish ? (
+          <fieldset className="space-y-4 rounded-xl border border-line p-4">
+            <legend className="flex items-center gap-1.5 px-1.5 text-sm font-semibold text-navy-900">
+              <Languages size={15} aria-hidden /> Versão em inglês (certificado bilíngue)
+            </legend>
+            <p className="-mt-1 text-xs text-muted">Opcional. Cada campo vazio sai em português no certificado.</p>
+            <Field label="Nome do treinamento em inglês" error={errors.name_en}>
+              {(p) => <input {...p} className={inputClass} maxLength={200} value={values.name_en} onChange={(e) => set("name_en", e.target.value)} placeholder="Ex.: NR-35 Work at Height" />}
+            </Field>
+            <Field label="Conteúdo programático em inglês" error={errors.syllabus_en} hint="Impresso em página própria, depois do conteúdo em português.">
+              {(p) => <RichTextEditor {...p} minHeight={140} value={values.syllabus_en} onChange={(html) => set("syllabus_en", html)} />}
+            </Field>
+            <Field label="Referência técnica em inglês" error={errors.technical_reference_en} hint={`${values.technical_reference_en.length}/1000 caracteres, contando a formatação.`}>
+              {(p) => <RichTextEditor {...p} minHeight={72} value={values.technical_reference_en} onChange={(html) => set("technical_reference_en", html)} />}
+            </Field>
+          </fieldset>
+        ) : (
+          <p className="rounded-btn-admin bg-canvas p-3 text-xs text-muted">
+            Campos em inglês indisponíveis: aplique a migração 20261112000025_english_fields.sql no Supabase.
+          </p>
+        )}
+
         <label className="flex items-center gap-2.5 text-sm text-ink">
           <input type="checkbox" className="h-4 w-4 accent-[#0B1F4D]" checked={values.active} onChange={(e) => set("active", e.target.checked)} />
           Treinamento ativo (disponível para novas turmas)
@@ -401,14 +447,21 @@ export function Courses() {
   const [editing, setEditing] = useState<CourseRow | "new" | null>(null);
   const [removing, setRemoving] = useState<CourseRow | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hasEnglish, setHasEnglish] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     if (!supabase) return;
-    const { data, error: err } = await supabase.from("courses").select(COLUMNS).order("name");
-    if (err) setError(true);
+    const query = (columns: string) => supabase!.from("courses").select(columns).order("name");
+    let result = await query(`${BASE_COLUMNS}, ${EN_COLUMNS}`);
+    // 42703 = coluna inexistente: migracao dos campos em ingles ainda nao aplicada.
+    const english = result.error?.code !== "42703";
+    if (!english) result = await query(BASE_COLUMNS);
+    setHasEnglish(english);
+    if (result.error) setError(true);
     else {
       setError(false);
-      setRows(data as CourseRow[]);
+      setRows((result.data as unknown as CourseRow[]).map((c) => ({ ...c, name_en: c.name_en ?? "", syllabus_en: c.syllabus_en ?? "", technical_reference_en: c.technical_reference_en ?? "" })));
     }
     setLoading(false);
   }, []);
@@ -461,11 +514,16 @@ export function Courses() {
         title="Treinamentos"
         description="Catálogo de cursos da Olimach. Carga horária, validade e conteúdo programático alimentam o certificado."
         action={
-          isAdmin && (
-            <Button onClick={() => setEditing("new")}>
-              <Plus size={16} aria-hidden /> Novo treinamento
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setExporting(true)} disabled={rows.length === 0}>
+              <FileDown size={16} aria-hidden /> Exportar
             </Button>
-          )
+            {isAdmin && (
+              <Button onClick={() => setEditing("new")}>
+                <Plus size={16} aria-hidden /> Novo treinamento
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -572,6 +630,7 @@ export function Courses() {
         <CourseForm
           course={editing === "new" ? null : editing}
           existingSlugs={new Set(rows.map((r) => r.slug))}
+          hasEnglish={hasEnglish}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -579,6 +638,7 @@ export function Courses() {
           }}
         />
       )}
+      {exporting && <ExportDialog courses={rows} onClose={() => setExporting(false)} />}
       {removing && (
         <ConfirmDialog
           title="Excluir treinamento"
@@ -594,5 +654,58 @@ export function Courses() {
         />
       )}
     </div>
+  );
+}
+
+/** Exporta todos os treinamentos cadastrados (ignora busca e filtro) em PDF ou planilha. */
+function ExportDialog({ courses, onClose }: { courses: CourseRow[]; onClose: () => void }) {
+  const toast = useToast();
+  const { company } = useCompany();
+  const [busy, setBusy] = useState<"pdf" | "xlsx" | null>(null);
+
+  async function run(kind: "pdf" | "xlsx") {
+    setBusy(kind);
+    try {
+      // pdf-lib e o gerador so carregam quando alguem exporta.
+      const { buildCoursesPdf, buildCoursesXlsx, courseExportFileName } = await import("../lib/course-export");
+      const bytes =
+        kind === "pdf"
+          ? await buildCoursesPdf({ companyName: company.legalName || company.name, logo: await loadLogo(company.logoUrl), courses })
+          : buildCoursesXlsx(courses);
+      downloadBlob(
+        new Blob([bytes], { type: kind === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+        courseExportFileName(kind),
+      );
+      toast.success(kind === "pdf" ? "Catálogo em PDF baixado." : "Planilha baixada.");
+      onClose();
+    } catch {
+      toast.error("Não foi possível gerar o arquivo. Tente novamente.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const option = (kind: "pdf" | "xlsx", icon: ReactNode, title: string, description: string) => (
+    <button
+      type="button"
+      disabled={busy !== null}
+      onClick={() => void run(kind)}
+      className="flex w-full items-start gap-3 rounded-xl border border-line p-4 text-left hover:border-brand-500 hover:bg-canvas disabled:opacity-60"
+    >
+      {icon}
+      <span>
+        <span className="block text-sm font-semibold text-navy-900">{busy === kind ? "Gerando arquivo..." : title}</span>
+        <span className="mt-0.5 block text-xs text-muted">{description}</span>
+      </span>
+    </button>
+  );
+
+  return (
+    <Modal title="Exportar treinamentos" description={`Todos os ${courses.length} treinamentos cadastrados, ativos e inativos, com todos os dados do cadastro.`} onClose={onClose}>
+      <div className="space-y-3">
+        {option("pdf", <FileDown size={20} className="mt-0.5 shrink-0 text-navy-900" aria-hidden />, "PDF", "Catálogo para leitura ou impressão, com conteúdo programático e referência técnica formatados.")}
+        {option("xlsx", <FileSpreadsheet size={20} className="mt-0.5 shrink-0 text-navy-900" aria-hidden />, "Planilha (XLSX)", "Uma linha por treinamento e uma coluna por campo. Abre no Excel, Google Planilhas e Numbers.")}
+      </div>
+    </Modal>
   );
 }

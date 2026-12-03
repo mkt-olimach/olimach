@@ -1,16 +1,20 @@
-// Gerador do PDF do certificado (A4 retrato: conteudo na primeira pagina, continuacao do conteudo programatico na segunda). Sem dependencias de runtime alem de
+// Gerador do PDF do certificado (A4 retrato: conteudo na primeira pagina, continuacao do conteudo programatico na segunda).
+// Certificado bilingue: os textos fixos saem em portugues e ingles ("CERTIFICADO / CERTIFICATE"); os textos do cadastro
+// (nome do curso, conteudo programatico, referencia tecnica, qualificacao) saem em ingles quando preenchidos. Sem dependencias de runtime alem de
 // pdf-lib e qrcode (mapeadas em supabase/functions/deno.json para Deno e em package.json para os testes).
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { PDFFont, PDFPage } from "pdf-lib";
 import QRCode from "qrcode";
 import { LOGO_PNG_BASE64 } from "./logo.ts";
 import { drawRichLine, layoutRichText, parseRichText, remainingBlocks, withLabel } from "./rich-text.ts";
-import type { Fonts } from "./rich-text.ts";
+import type { Fonts, Line } from "./rich-text.ts";
 import { LOGO_GRAY_PNG_BASE64 } from "./logo-gray.ts";
 
 export interface Signer {
   name: string;
   qualification: string;
+  /** Qualificacao em ingles (opcional; linha extra em italico). */
+  qualificationEn?: string;
   registry: string;
   signature?: { bytes: Uint8Array; type: "png" | "jpg" } | null;
   /** Ajuste da assinatura (pt) em relacao a posicao padrao: x e y (y positivo sobe) e multiplicador de tamanho. */
@@ -23,11 +27,14 @@ export interface CertificateData {
   /** CPF ja mascarado (***.456.789-**). Nunca o CPF completo. */
   cpfMasked: string;
   courseName: string;
+  /** Nome do curso em ingles (opcional). */
+  courseNameEn?: string;
   workloadHours: number;
   theoryHours: number;
   practiceHours: number;
   /** Normas e padroes de referencia (pode ser vazio). */
   technicalReference: string;
+  technicalReferenceEn?: string;
   /** yyyy-mm-dd */
   startDate: string;
   endDate: string;
@@ -35,8 +42,10 @@ export interface CertificateData {
   issuedAt: Date;
   expiresAt: Date | null;
   syllabus: string;
+  /** Conteudo programatico em ingles (opcional): sai em pagina propria, depois do conteudo em portugues. */
+  syllabusEn?: string;
   /** Engenheiro tecnico, diretoria e tecnico em seguranca (assinaturas padrao). Mais o campo em branco do aluno. */
-  signers: Array<{ role: string; signer: Signer }>;
+  signers: Array<{ role: string; roleEn?: string; signer: Signer }>;
   companyName: string;
   companyCnpj: string;
   /** Logo e logo em cinza (marca d'agua) do White Label. Sem elas, usa a logo padrao. */
@@ -53,6 +62,9 @@ const ORANGE = rgb(0xf2 / 255, 0x8a / 255, 0x1e / 255);
 const GRAY = rgb(0x6b / 255, 0x76 / 255, 0x89 / 255);
 const INK = rgb(0x1c / 255, 0x24 / 255, 0x33 / 255);
 const MARGIN = 36;
+
+/** Rotulo bilingue: "Periodo / Period". */
+export const bi = (pt: string, en: string) => `${pt} / ${en}`;
 
 /** Soma meses em UTC com o dia limitado ao fim do mes (igual ao make_interval do Postgres). */
 export function addMonths(date: Date, months: number): Date {
@@ -137,7 +149,7 @@ function drawQr(page: PDFPage, text: string, x: number, y: number, size: number)
 }
 
 /** Campo de assinatura (igual a pre-visualizacao do painel): imagem sobre a linha; nome, qualificacao, registro e funcao abaixo. */
-async function drawSigner(doc: PDFDocument, page: PDFPage, signer: Signer | null, centerX: number, lineY: number, bold: PDFFont, regular: PDFFont, role: string) {
+async function drawSigner(doc: PDFDocument, page: PDFPage, signer: Signer | null, centerX: number, lineY: number, bold: PDFFont, regular: PDFFont, italic: PDFFont, role: string) {
   const width = 215;
   const draw = (text: string, y: number, font: PDFFont, size: number, color = INK) => {
     const clean = toWinAnsi(text);
@@ -148,13 +160,19 @@ async function drawSigner(doc: PDFDocument, page: PDFPage, signer: Signer | null
   if (signer) {
     draw(signer.name, ty, bold, fitSize(signer.name, bold, 9.5, width + 30, 7.5));
     ty -= 11;
-    for (const line of [signer.qualification, signer.registry]) {
+    const lines: Array<[string, PDFFont, number]> = [
+      [signer.qualification, regular, 8],
+      [signer.qualificationEn ?? "", italic, 7.5],
+      [signer.registry, regular, 8],
+    ];
+    for (const [line, font, size] of lines) {
       if (!line.trim()) continue;
-      draw(line, ty, regular, fitSize(line, regular, 8, width + 30, 6.5), GRAY);
-      ty -= 10;
+      draw(line, ty, font, fitSize(line, font, size, width + 30, 6.5), GRAY);
+      ty -= size < 8 ? 9.5 : 10;
     }
   }
-  draw(role.toUpperCase(), ty - 1, bold, 7, NAVY);
+  const roleText = role.toUpperCase();
+  draw(roleText, ty - 1, bold, fitSize(roleText, bold, 7, width + 30, 5.5), NAVY);
   // Assinatura por ultimo: fica em primeiro plano e pode cobrir a linha e os textos.
   if (signer?.signature) {
     const image = signer.signature.type === "png" ? await doc.embedPng(signer.signature.bytes) : await doc.embedJpg(signer.signature.bytes);
@@ -211,26 +229,34 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
   const qrSize = 58;
   const qrX = left - 14;
   const qrY = PAGE[1] - 52 - qrSize;
-  front.drawText(toWinAnsi(`Certificado: ${data.code}`), { x: qrX, y: PAGE[1] - 44, size: 7.5, font: bold, color: NAVY });
+  front.drawText(toWinAnsi(`${bi("Certificado", "Certificate")}: ${data.code}`), { x: qrX, y: PAGE[1] - 44, size: 7.5, font: bold, color: NAVY });
   drawQr(front, data.validationUrl, qrX, qrY, qrSize);
   const logoHeight = 54;
   const logoWidth = (logo.width / logo.height) * logoHeight;
   front.drawImage(logo, { x: right + 14 - logoWidth, y: PAGE[1] - 40 - logoHeight, width: logoWidth, height: logoHeight });
-  drawCentered(front, "CERTIFICADO", PAGE[1] - 92, bold, 24, GRAY, 1.5);
-  drawCentered(front, data.companyName, PAGE[1] - 108, regular, 8.5, GRAY);
+  drawCentered(front, "CERTIFICADO", PAGE[1] - 88, bold, 24, GRAY, 1.5);
+  drawCentered(front, "CERTIFICATE", PAGE[1] - 102, bold, 10, GRAY, 3);
+  drawCentered(front, data.companyName, PAGE[1] - 116, regular, 8.5, GRAY);
 
-  drawCentered(front, "Certificamos que", PAGE[1] - 148, regular, 10, GRAY);
-  drawCentered(front, data.studentName, PAGE[1] - 168, bold, fitSize(data.studentName, bold, 18, textWidth, 11), INK);
-  drawCentered(front, `CPF ${data.cpfMasked}`, PAGE[1] - 181, regular, 8, GRAY);
-  drawCentered(front, "concluiu com aproveitamento o treinamento", PAGE[1] - 198, regular, 10, GRAY);
+  drawCentered(front, bi("Certificamos que", "This is to certify that"), PAGE[1] - 146, regular, 10, GRAY);
+  drawCentered(front, data.studentName, PAGE[1] - 166, bold, fitSize(data.studentName, bold, 18, textWidth, 11), INK);
+  drawCentered(front, `CPF ${data.cpfMasked}`, PAGE[1] - 179, regular, 8, GRAY);
+  drawCentered(front, bi("concluiu com aproveitamento o treinamento", "has successfully completed the training"), PAGE[1] - 196, regular, 10, GRAY);
 
+  const courseNameEn = (data.courseNameEn ?? "").trim();
   const courseLines = wrapText(`${data.courseName} - ${data.workloadHours}h`, bold, 14, textWidth).slice(0, 3);
-  let y = PAGE[1] - 220;
+  let y = PAGE[1] - 218;
   for (const line of courseLines) {
     drawCentered(front, line, y, bold, fitSize(line, bold, 14, textWidth, 10), NAVY);
     y -= 17;
   }
-  y -= 12;
+  if (courseNameEn) {
+    for (const line of wrapText(courseNameEn, fonts.italic, 10.5, textWidth).slice(0, 2)) {
+      drawCentered(front, line, y + 2, fonts.italic, fitSize(line, fonts.italic, 10.5, textWidth, 8), NAVY);
+      y -= 13;
+    }
+  }
+  y -= 10;
 
   // Conteudo programatico (texto rico do cadastro); o que nao couber continua na segunda pagina.
   const bodySize = 8.5;
@@ -239,13 +265,19 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
   const lines = layoutRichText(blocks, fonts, bodySize, textWidth, 2.5);
   const refSize = 8;
   const refLineHeight = 10;
-  const refBlocks = data.technicalReference.trim() ? withLabel(parseRichText(data.technicalReference.trim()), "Referência Técnica:") : [];
+  const refPt = data.technicalReference.trim();
+  const refEn = (data.technicalReferenceEn ?? "").trim();
+  const refBlocks = [
+    ...(refPt ? withLabel(parseRichText(refPt), refEn ? "Referência Técnica:" : `${bi("Referência Técnica", "Technical Reference")}:`) : []),
+    ...(refEn ? withLabel(parseRichText(refEn), "Technical Reference:") : []),
+  ];
   const refLines = layoutRichText(refBlocks, fonts, refSize, textWidth, 2);
   const refHeight = refLines.reduce((sum, l) => sum + l.gapBefore + refLineHeight, 0);
   // bloco de carga horaria, referencia tecnica e datas (altura) + margem acima da grade de assinaturas
   const infoHeight = 14 + (refLines.length ? refHeight + 8 : 0) + 26 + 14 + 10;
   const frontFloor = 320 + infoHeight;
-  front.drawText("CONTEÚDO:", { x: left, y, size: 9, font: bold, color: INK });
+  const syllabusEn = (data.syllabusEn ?? "").trim();
+  front.drawText(toWinAnsi(`${bi("CONTEÚDO", "SYLLABUS")}:`), { x: left, y, size: 9, font: bold, color: INK });
   y -= 14;
   let index = 0;
   while (index < lines.length && y - lines[index]!.gapBefore > frontFloor) {
@@ -256,17 +288,24 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
     index++;
   }
   const overflow = index < lines.length;
-  if (overflow) {
-    front.drawText("Continua na página seguinte.", { x: left, y: Math.max(y, frontFloor - 4), size: 7.5, font: regular, color: GRAY });
-    y = frontFloor - 16;
+  const note = overflow
+    ? bi("Continua na página seguinte.", "Continued on the next page.")
+    : syllabusEn
+      ? bi("Conteúdo em inglês na página seguinte.", "English syllabus on the next page.")
+      : "";
+  if (note) {
+    front.drawText(toWinAnsi(note), { x: left, y: Math.max(y, frontFloor - 4), size: 7.5, font: regular, color: GRAY });
+    if (overflow) y = frontFloor - 16;
+    else y -= 12;
   }
 
   // Carga horaria e datas, logo abaixo do conteudo
   y -= 10;
   const hours = (n: number) => (n > 0 ? `${String(n).padStart(2, "0")}h` : "N/A");
-  front.drawText(toWinAnsi(`Teoria: ${hours(data.theoryHours)}`), { x: left, y, size: 9, font: regular, color: INK });
-  front.drawText(toWinAnsi(`Prática: ${hours(data.practiceHours)}`), { x: left + 150, y, size: 9, font: regular, color: INK });
-  front.drawText(toWinAnsi(`Carga Horária: ${hours(data.workloadHours)}`), { x: left + 300, y, size: 9, font: regular, color: INK });
+  front.drawText(toWinAnsi(`${bi("Teoria", "Theory")}: ${hours(data.theoryHours)}`), { x: left, y, size: 9, font: regular, color: INK });
+  front.drawText(toWinAnsi(`${bi("Prática", "Practical")}: ${hours(data.practiceHours)}`), { x: left + 150, y, size: 9, font: regular, color: INK });
+  const workload = toWinAnsi(`${bi("Carga Horária", "Workload")}: ${hours(data.workloadHours)}`);
+  front.drawText(workload, { x: right - regular.widthOfTextAtSize(workload, 9), y, size: 9, font: regular, color: INK });
   y -= 14;
   if (refLines.length) {
     y -= 4;
@@ -280,13 +319,15 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
   y -= 12;
   const dots = (d: Date) => formatDate(d).replace(/\//g, ".");
   const dotsDay = (iso: string) => formatDay(iso).replace(/\//g, ".");
-  const period = data.startDate === data.endDate ? dotsDay(data.startDate) : `${dotsDay(data.startDate)} a ${dotsDay(data.endDate)}`;
-  front.drawText(toWinAnsi(`Período: ${period}`), { x: left, y, size: 9, font: bold, color: INK });
-  const emitted = toWinAnsi(`Emitido: ${dots(data.issuedAt)}`);
+  const period = data.startDate === data.endDate ? dotsDay(data.startDate) : `${dotsDay(data.startDate)} a/to ${dotsDay(data.endDate)}`;
+  front.drawText(toWinAnsi(`${bi("Período", "Period")}: ${period}`), { x: left, y, size: 9, font: bold, color: INK });
+  const emitted = toWinAnsi(`${bi("Emitido", "Issued")}: ${dots(data.issuedAt)}`);
   front.drawText(emitted, { x: right - bold.widthOfTextAtSize(emitted, 9), y, size: 9, font: bold, color: INK });
   y -= 14;
-  front.drawText(toWinAnsi(data.expiresAt ? `Válido até: ${dots(data.expiresAt)}` : "Sem prazo de validade definido"), { x: left, y, size: 9, font: bold, color: INK });
-  front.drawText(toWinAnsi(`Local: ${data.location}`), { x: right - regular.widthOfTextAtSize(toWinAnsi(`Local: ${data.location}`), 8.5), y, size: 8.5, font: regular, color: GRAY });
+  front.drawText(toWinAnsi(data.expiresAt ? `${bi("Válido até", "Valid until")}: ${dots(data.expiresAt)}` : bi("Sem prazo de validade definido", "No expiry date")), { x: left, y, size: 9, font: bold, color: INK });
+  const place = toWinAnsi(`${bi("Local", "Venue")}: ${data.location}`);
+  const placeSize = fitSize(place, regular, 8.5, textWidth / 2 - 10, 6.5);
+  front.drawText(place, { x: right - regular.widthOfTextAtSize(place, placeSize), y, size: placeSize, font: regular, color: GRAY });
 
   // Assinaturas em grade 2x2 (ordem do modelo): diretoria, engenheiro tecnico, tecnico em seguranca e aluno
   const leftX = PAGE[0] / 4 + 6;
@@ -302,10 +343,10 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
   for (let i = 0; i < byOrder.length; i++) {
     const item = byOrder[i];
     const spot = spots[i];
-    if (item && spot) await drawSigner(doc, front, item.signer, spot[0], spot[1], bold, regular, item.role);
+    if (item && spot) await drawSigner(doc, front, item.signer, spot[0], spot[1], bold, regular, fonts.italic, item.roleEn ? bi(item.role, item.roleEn) : item.role);
   }
   const student: Signer = { name: data.studentName, qualification: `CPF ${data.cpfMasked}`, registry: "", signature: null };
-  await drawSigner(doc, front, student, rightX, rowBottom, bold, regular, "Assinatura do aluno");
+  await drawSigner(doc, front, student, rightX, rowBottom, bold, regular, fonts.italic, bi("Assinatura do aluno", "Student signature"));
 
   front.drawLine({ start: { x: left - 14, y: 64 }, end: { x: right + 14, y: 64 }, thickness: 0.6, color: GRAY });
   drawCentered(front, toWinAnsi(`${data.companyName}  |  CNPJ ${data.companyCnpj}`), 52, regular, 8, GRAY);
@@ -314,34 +355,64 @@ export async function buildCertificatePdf(data: CertificateData): Promise<Uint8A
     const size = fitSize(contact, regular, 7.5, PAGE[0] - 2 * (MARGIN + 6), 6);
     drawCentered(front, contact, 42, regular, size, GRAY);
   }
-  drawCentered(front, toWinAnsi(`Valide em ${data.validationUrl}`), 32, regular, 7, GRAY);
+  drawCentered(front, toWinAnsi(`${bi("Valide em", "Verify at")} ${data.validationUrl}`), 32, regular, 7, GRAY);
 
-  // ------------------------------------------------- segunda pagina (so se sobrar conteudo)
-  // O restante e requebrado no corpo e na largura da continuacao (antes ia na largura da frente e vazava a borda).
+  // ------------------------------------------------- paginas seguintes
+  // 1) restante do conteudo em portugues (so se nao coube na frente); 2) conteudo em ingles (se cadastrado).
+  // As secoes correm uma depois da outra: o conteudo em ingles comeca na mesma pagina em que o portugues termina,
+  // se ainda houver espaco. O texto e requebrado no corpo e na largura da continuacao.
   const nextSize = 10;
   const nextLineHeight = 14;
-  const rest = index < lines.length ? layoutRichText(remainingBlocks(blocks, lines, index), fonts, nextSize, textWidth, 3.5) : [];
-  let restIndex = 0;
+  const pageTop = PAGE[1] - 64;
+  const pageBottom = 70;
+  /** Altura do cabecalho de secao (titulo, subtitulo, curso, linha) ate a primeira linha de texto. */
+  const headerHeight = 62;
   let pageNumber = 1;
-  while (restIndex < rest.length) {
-    const next = doc.addPage(PAGE);
+  let page: PDFPage | null = null;
+  let ty = 0;
+  const addPage = () => {
+    page = doc.addPage(PAGE);
     pageNumber++;
-    drawWatermark(next);
-    drawFrame(next);
-    next.drawText("CONTEÚDO PROGRAMÁTICO (continuação)", { x: left, y: PAGE[1] - 66, size: 14, font: bold, color: NAVY });
-    next.drawText(toWinAnsi(wrapText(data.courseName, regular, 10, textWidth)[0] ?? ""), { x: left, y: PAGE[1] - 84, size: 10, font: regular, color: GRAY });
-    next.drawLine({ start: { x: left, y: PAGE[1] - 94 }, end: { x: right, y: PAGE[1] - 94 }, thickness: 0.7, color: ORANGE });
-    let ty = PAGE[1] - 116;
+    drawWatermark(page);
+    drawFrame(page);
+    page.drawText(toWinAnsi(`${bi("Certificado", "Certificate")} ${data.code}  |  ${bi("página", "page")} ${pageNumber}`), { x: left, y: 34, size: 8, font: regular, color: GRAY });
+    ty = pageTop;
+  };
+  const section = (title: string, subtitle: string, courseLabel: string, rest: Line[]) => {
+    if (rest.length === 0) return;
+    // Continua na pagina atual se couber o cabecalho e ao menos tres linhas; senao, pagina nova.
+    if (page && ty - 26 - headerHeight - nextLineHeight * 3 > pageBottom) ty -= 26;
+    else addPage();
+    const header = (target: PDFPage, top: number) => {
+      target.drawText(toWinAnsi(title), { x: left, y: top, size: 14, font: bold, color: NAVY });
+      target.drawText(toWinAnsi(subtitle), { x: left, y: top - 14, size: 9.5, font: fonts.italic, color: GRAY });
+      target.drawText(toWinAnsi(wrapText(courseLabel, regular, 10, textWidth)[0] ?? ""), { x: left, y: top - 30, size: 10, font: regular, color: GRAY });
+      target.drawLine({ start: { x: left, y: top - 40 }, end: { x: right, y: top - 40 }, thickness: 0.7, color: ORANGE });
+    };
+    header(page!, ty);
+    ty -= headerHeight;
     let firstOnPage = true;
-    while (restIndex < rest.length && ty > 70) {
-      const line = rest[restIndex]!;
+    for (const line of rest) {
+      if (ty < pageBottom) {
+        addPage();
+        firstOnPage = true;
+      }
       if (!firstOnPage) ty -= line.gapBefore;
       firstOnPage = false;
-      drawRichLine(next, line, left, ty, textWidth, fonts, nextSize, INK);
+      drawRichLine(page!, line, left, ty, textWidth, fonts, nextSize, INK);
       ty -= nextLineHeight;
-      restIndex++;
     }
-    next.drawText(toWinAnsi(`Certificado ${data.code}  |  página ${pageNumber}`), { x: left, y: 34, size: 8, font: regular, color: GRAY });
+  };
+  if (overflow) {
+    section(
+      "CONTEÚDO PROGRAMÁTICO (continuação)",
+      "Syllabus (continued)",
+      data.courseName,
+      layoutRichText(remainingBlocks(blocks, lines, index), fonts, nextSize, textWidth, 3.5),
+    );
+  }
+  if (syllabusEn) {
+    section("SYLLABUS", "Conteúdo programático em inglês", courseNameEn || data.courseName, layoutRichText(parseRichText(syllabusEn), fonts, nextSize, textWidth, 3.5));
   }
 
   return doc.save();
