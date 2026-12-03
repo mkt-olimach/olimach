@@ -7,6 +7,7 @@ import { ConfirmDialog, Field, Modal, PageHeader, dbErrorMessage, inputClass } f
 import { isAdminRole, useAuth } from "../lib/auth";
 import { useCompany } from "../lib/company";
 import type { ExamPdfVariant } from "../lib/exam-pdf";
+import { downloadBlob, loadLogo } from "../lib/download";
 import { buildCsv } from "../lib/csv";
 import { phoneToWhatsapp } from "../lib/phone";
 import { SITE_URL } from "../lib/site-url";
@@ -374,22 +375,6 @@ function QuestionsDialog({ exam, canEdit, onChanged, onClose }: { exam: ExamRow;
 
 /** Previa da prova como o aluno a ve. Nada e gravado: a correcao e simulada aqui, so para o admin conferir. */
 /** Carrega a logo (White Label ou padrao) como PNG/JPG para o PDF; WebP ou falha de rede ficam sem logo. */
-async function loadLogo(url: string | null): Promise<{ bytes: Uint8Array; type: "png" | "jpg" } | null> {
-  for (const src of [url, "/assets/brand/logo.png"]) {
-    if (!src) continue;
-    try {
-      const res = await fetch(src);
-      if (!res.ok) continue;
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (bytes[0] === 0x89 && bytes[1] === 0x50) return { bytes, type: "png" };
-      if (bytes[0] === 0xff && bytes[1] === 0xd8) return { bytes, type: "jpg" };
-    } catch {
-      // tenta a proxima
-    }
-  }
-  return null;
-}
-
 function ExamPdfDialog({ exam, onClose }: { exam: ExamRow; onClose: () => void }) {
   const toast = useToast();
   const { company } = useCompany();
@@ -428,14 +413,7 @@ function ExamPdfDialog({ exam, onClose }: { exam: ExamRow; onClose: () => void }
         },
         variant,
       );
-      const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = examPdfFileName(exam.title, variant);
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      downloadBlob(new Blob([pdf], { type: "application/pdf" }), examPdfFileName(exam.title, variant));
       toast.success(variant === "student" ? "PDF da prova baixado." : "Gabarito baixado.");
       onClose();
     } catch {
