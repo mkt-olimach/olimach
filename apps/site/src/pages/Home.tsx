@@ -204,6 +204,7 @@ export function Home() {
               <p className="max-w-xs text-xs text-[#d1dce9]">{featured.summary}</p>
               <a
                 href={wa.link(wa.courseMessage(featured.name))}
+                data-course={featured.slug}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={`${buttonClasses("accent", "landing")} mt-5`}
@@ -321,6 +322,7 @@ export function Home() {
                 </p>
                 <a
                   href={wa.link(wa.courseMessage(course.name))}
+                  data-course={course.slug}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between border-t border-line py-3.5 text-xs font-bold text-navy-700"
