@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useCompany, useWhatsapp } from "../lib/company";
+import { trackPageView, trackWhatsappClick } from "../lib/track";
 import { useGallery } from "../lib/gallery";
 
 const nav = [
@@ -88,6 +89,14 @@ export function SiteLayout() {
     if (!hash) return;
     scrollToHash(hash);
   }, [pathname, search, hash]);
+
+  useEffect(() => trackPageView(pathname), [pathname]);
+
+  useEffect(() => {
+    const onClick = (event: Event) => trackWhatsappClick(event.target);
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
 
   return (
     <div className="bg-surface">

@@ -34,6 +34,14 @@ export function Privacy() {
           </p>
         </section>
         <section>
+          <h2 className="text-xl">Estatísticas de acesso</h2>
+          <p className="mt-2 text-muted">
+            Registramos estatísticas de uso do site, como páginas visitadas, cliques no WhatsApp, origem do acesso e
+            região aproximada (estado e cidade), para entender o interesse nos nossos cursos. Não usamos cookies para
+            isso e não guardamos seu endereço IP. Esses registros são mantidos por até 12 meses.
+          </p>
+        </section>
+        <section>
           <h2 className="text-xl">Seus direitos</h2>
           <p className="mt-2 text-muted">
             Você pode solicitar confirmação de tratamento, acesso, correção e demais direitos previstos na Lei
