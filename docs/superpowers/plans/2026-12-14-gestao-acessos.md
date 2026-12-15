@@ -19,7 +19,7 @@
 - Teto: 100 eventos por `visitor_hash` por dia; acima disso a RPC ignora sem erro.
 - Ranking de cursos e taxa contam visitantes distintos por dia, não cliques brutos.
 - Dias contados no fuso `America/Sao_Paulo`. Período máximo de consulta: 366 dias.
-- Retenção 12 meses: limpeza manual por SQL no SQL Editor (o projeto não usa `pg_cron`); sem função de limpeza no banco.
+- Retenção 12 meses: `record_site_event` apaga os registros mais antigos a cada novo acesso.
 - Migração aditiva `supabase/migrations/20261214000026_site_analytics.sql`; aplicada pelo usuário no SQL Editor.
 - A função da Vercel não importa pacotes do workspace; só `node:crypto` e o módulo puro `apps/site/src/lib/analytics-core.ts` por caminho relativo.
 - Textos em pt-BR, sem travessão. Sem dependência nova (gráficos em SVG/CSS).
@@ -202,4 +202,3 @@
 6. **Conferir o site:** abrir o site, navegar e clicar no WhatsApp de um curso. No navegador (F12 → Rede) a chamada `/api/track` deve responder 204. Na Vercel → Logs, não pode aparecer `track 401`/`forbidden` (se aparecer, o segredo da Vercel e o do banco estão diferentes).
 7. **Conferir o painel:** entrar como administrador → menu Gestão → os acessos de teste aparecem (a região só vem em produção na Vercel).
 8. **Links de campanha:** usar `?origem=qr` no QR code do cartão e `?origem=apresentacao` no link da apresentação comercial.
-9. **Manutenção:** de tempos em tempos, no SQL Editor: `delete from public.site_events where created_at < now() - interval '12 months';`

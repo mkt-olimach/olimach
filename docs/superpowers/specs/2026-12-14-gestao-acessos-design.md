@@ -1,6 +1,6 @@
 # Módulo Gestão: acessos ao site (design)
 
-Data: 2026-12-14. Status: aguardando aprovação do usuário.
+Data: 2026-12-14. Status: aprovado em 2026-12-14.
 
 ## Intenção
 
@@ -81,7 +81,7 @@ O cliente quer saber **quais cursos mais atraem interesse** e **de onde vêm os 
 - Proteção contra inflar números (**decisão do agente**): a RPC ignora silenciosamente eventos acima de 100 por `visitor_hash` por dia (índice em `(visitor_hash, created_at)`). Além disso, o ranking de cursos conta **visitantes distintos que clicaram** em cada curso, não cliques brutos, então repetir cliques não muda a posição.
 - Canais (**decisão do agente**): quando há `origem`, valores conhecidos (`google`, `instagram`, `facebook`, `whatsapp`, `linkedin`, `bing`) caem no canal correspondente; qualquer outro valor (ex.: `qr`, `apresentacao`) vira o canal "Campanha" e aparece também na lista de campanhas com o próprio nome. Sem `origem`, o canal vem do `referrer_host`; sem referrer, "Direto".
 - Taxa de cliques (**decisão do agente**): fração de visitantes únicos do dia que clicaram no WhatsApp pelo menos uma vez, somada no período. Rótulo: "Visitantes que chamaram no WhatsApp".
-- Retenção: manter 12 meses. **Decisão do agente:** o projeto não usa `pg_cron`, então a limpeza é um `delete` manual no SQL Editor, documentado no guia de implantação; sem função de limpeza no banco.
+- Retenção: 12 meses. `record_site_event` apaga os registros mais antigos a cada novo acesso.
 
 ### Painel (`apps/admin`)
 

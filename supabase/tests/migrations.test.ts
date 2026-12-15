@@ -664,6 +664,17 @@ describe("acessos ao site (modulo Gestao)", () => {
     ]);
   });
 
+  it("apaga registros com mais de 12 meses a cada novo acesso", async () => {
+    await q(
+      `insert into public.site_events (created_at, event, path, channel, visitor_hash) values
+        (now() - interval '13 months', 'page_view', '/', 'Direto', $1),
+        (now() - interval '11 months', 'page_view', '/', 'Direto', $1)`,
+      [hash("a")],
+    );
+    await record(SECRET, hash("b"));
+    expect(await q("select count(*)::int as n from public.site_events")).toEqual([{ n: 2 }]);
+  });
+
   it("so admin le o resumo", async () => {
     const call = () => q("select public.site_analytics_summary('2026-01-01', '2026-01-07')");
     await expect(as("authenticated", SECRETARIA, call)).rejects.toThrow(/forbidden/);

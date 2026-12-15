@@ -57,6 +57,9 @@ begin
     raise exception 'forbidden' using errcode = 'insufficient_privilege';
   end if;
 
+  -- Retencao prometida na politica de privacidade (usa o indice de created_at; quase sempre nao ha o que apagar).
+  delete from public.site_events e where e.created_at < now() - interval '12 months';
+
   -- Teto por visitante: dificulta inflar os numeros.
   if (
     select count(*) from public.site_events e
