@@ -238,6 +238,11 @@ describe("RLS", () => {
     expect(by["split-legado"]).toMatchObject({ workload_hours: 7, theory_hours: 7, practice_hours: 0 });
   });
 
+  it("vitrine publica devolve a validade do certificado em meses", async () => {
+    const rows = await as("anon", null, () => q("select slug, validity_months from public.public_courses() where slug = 'nr-10'"));
+    expect(rows).toEqual([{ slug: "nr-10", validity_months: 24 }]);
+  });
+
   it("super_admin: e admin, alem de unico a mexer em super_admin e nos dados da empresa", async () => {
     await db.exec(`insert into auth.users (id) values ('${SUPER}'); insert into public.profiles (id, name, role) values ('${SUPER}', 'Super Teste', 'super_admin');`);
     // is_admin() vale para super_admin; is_super_admin() so para ele

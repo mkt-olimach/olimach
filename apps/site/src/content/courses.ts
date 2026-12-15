@@ -13,6 +13,8 @@ export interface SiteCourse {
   workloadHours?: number;
   theoryHours?: number;
   practiceHours?: number;
+  /** Validade do certificado. null = sem validade. */
+  validityMonths?: number | null;
   modality?: "presencial" | "online" | "hibrido";
 }
 

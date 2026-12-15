@@ -41,6 +41,7 @@ export async function fetchCatalog(signal?: AbortSignal): Promise<SiteCourse[] |
       theoryHours: c.theory_hours,
       practiceHours: c.practice_hours,
       modality: c.modality,
+      validityMonths: c.validity_months,
     }));
 }
 

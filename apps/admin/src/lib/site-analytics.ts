@@ -44,6 +44,7 @@ const PAGES: Record<string, string> = {
   "/validar/codigo": "Resultado da validação",
   "/prova/token": "Prova online",
   "/privacidade": "Política de privacidade",
+  "/apresentacao": "Apresentação comercial",
   "/outra": "Outros endereços",
 };
 

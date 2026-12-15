@@ -1,0 +1,26 @@
+# Apresentação comercial (design)
+
+Data: 2026-12-15. Status: aprovado pelo usuário e pelo cliente (proposta de R$ 500).
+
+**Para quê:** o cliente visita empresas para fechar contratos e precisa mostrar, por link ou impresso, o que a Olimach faz e todos os cursos.
+
+**Abordagem escolhida:** página `/apresentacao` no site, lida do cadastro, com versão A4 por CSS de impressão. Descartadas: PDF gerado no painel (fica desatualizado a cada mudança) e cartão digital simples (raso para vender).
+
+## Conteúdo
+
+1. Capa: logo, foto, frase e botões "Falar no WhatsApp" e "Imprimir ou salvar PDF".
+2. Sobre: texto neutro já publicado no site, até o cliente aprovar o definitivo.
+3. Cursos ativos em três grupos, nesta ordem: Normas Regulamentadoras (por número), Profissionalizantes, Técnicos em parceria. Cada um com carga horária, modalidade, validade e resumo. Sem resumo: só os dados. Sem as capas: são artes de divulgação ao aluno, e há capa com preço.
+4. Certificado verificável pelo QR code. Não vale para os cursos em parceria, que a Olimach não certifica; validade também não aparece neles.
+5. Contatos, razão social, CNPJ e QR code para a página com `?origem=apresentacao`.
+
+## Regras
+
+- Impressão em A4, meta de 3 a 4 páginas, sem fotos, menu, rodapé nem botões; legível com a impressão de fundos desligada.
+- Validade vem de `public_courses()` (migração 27). Sem a migração, a página funciona e só omite a validade.
+- Fora do menu do site. Acessos e cliques por curso contam em Gestão.
+- Sem alegações não confirmadas (CLAUDE.md).
+
+## Testes
+
+Agrupamento e ordem, rótulo de validade, dados exibidos por curso, RPC com validade, caminho conhecido na contagem. Conferência visual no celular, no computador e no PDF gerado.
