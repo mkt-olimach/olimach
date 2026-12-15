@@ -2,6 +2,7 @@ import { BrandLogo, cn } from "@olimach/ui";
 import {
   BookOpen,
   CalendarDays,
+  ChartLine,
   ClipboardCheck,
   ChartNoAxesColumn,
   FileText,
@@ -20,12 +21,20 @@ import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { isSuperAdminRole, roleLabel, useAuth } from "../lib/auth";
+import { isAdminRole, isSuperAdminRole, roleLabel, useAuth } from "../lib/auth";
 import { initials } from "../lib/certificates";
 import { useCompany } from "../lib/company";
 import { NotificationBell } from "./NotificationBell";
 
-const nav: Array<{ to: string; label: string; icon: LucideIcon; end?: boolean }> = [
+interface NavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  end?: boolean;
+  visible?: (role: Parameters<typeof isAdminRole>[0]) => boolean;
+}
+
+const nav: NavItem[] = [
   { to: "/", label: "Início", icon: Home, end: true },
   { to: "/alunos", label: "Alunos", icon: UsersRound },
   { to: "/cursos", label: "Treinamentos", icon: BookOpen },
@@ -35,11 +44,10 @@ const nav: Array<{ to: string; label: string; icon: LucideIcon; end?: boolean }>
   { to: "/instrutores", label: "Instrutores", icon: UserCog },
   { to: "/galeria", label: "Galeria", icon: Images },
   { to: "/relatorios", label: "Relatórios", icon: ChartNoAxesColumn },
+  { to: "/gestao", label: "Gestão", icon: ChartLine, visible: isAdminRole },
   { to: "/configuracoes", label: "Configurações", icon: Settings2 },
+  { to: "/white-label", label: "White Label", icon: Palette, visible: isSuperAdminRole },
 ];
-
-/** Modulo exclusivo do super administrador, logo abaixo de Configuracoes. */
-const whiteLabelItem = { to: "/white-label", label: "White Label", icon: Palette };
 
 function GlobalSearch() {
   const navigate = useNavigate();
@@ -120,7 +128,7 @@ export function AdminLayout() {
           </div>
 
           <nav aria-label="Principal" className="flex flex-col gap-1">
-            {(isSuperAdminRole(profile?.role) ? [...nav, whiteLabelItem] : nav).map(({ to, label, icon: Icon, end }: { to: string; label: string; icon: LucideIcon; end?: boolean }) => (
+            {nav.filter(({ visible }) => visible?.(profile?.role) ?? true).map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
                 to={to}

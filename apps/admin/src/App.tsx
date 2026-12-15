@@ -8,6 +8,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { Exams } from "./pages/Exams";
 import { Gallery } from "./pages/Gallery";
 import { Login } from "./pages/Login";
+import { Management } from "./pages/Management";
 import { People } from "./pages/People";
 import { Reports } from "./pages/Reports";
 import { Settings } from "./pages/Settings";
@@ -31,6 +32,7 @@ export function App() {
         <Route path="/provas" element={<Exams />} />
         <Route path="/galeria" element={<Gallery />} />
         <Route path="/relatorios" element={<Reports />} />
+        <Route path="/gestao" element={<Management />} />
         <Route path="/configuracoes" element={<Settings />} />
         <Route path="/white-label" element={<WhiteLabel />} />
       </Route>
