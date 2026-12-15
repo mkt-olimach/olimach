@@ -19,9 +19,12 @@ No Supabase, abra o SQL Editor, cole o conteúdo de `supabase/migrations/2026121
 Ainda no SQL Editor, troque `SUA_SENHA` e rode:
 
 ```sql
-insert into public.site_tracking_secret (secret) values ('SUA_SENHA')
-on conflict (id) do update set secret = excluded.secret;
+insert into public.site_tracking_secret (secret_sha256)
+values (encode(sha256(convert_to('SUA_SENHA', 'UTF8')), 'hex'))
+on conflict (id) do update set secret_sha256 = excluded.secret_sha256;
 ```
+
+O banco guarda só um resumo (SHA-256) da senha, não a senha.
 
 ## 4. Configurar a Vercel
 

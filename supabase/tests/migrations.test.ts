@@ -635,7 +635,7 @@ describe("acessos ao site (modulo Gestao)", () => {
     };
 
   beforeAll(async () => {
-    await q("insert into public.site_tracking_secret (secret) values ($1)", [SECRET]);
+    await q("insert into public.site_tracking_secret (secret_sha256) values (encode(sha256(convert_to($1, 'UTF8')), 'hex'))", [SECRET]);
   });
 
   beforeEach(async () => {
@@ -651,6 +651,9 @@ describe("acessos ao site (modulo Gestao)", () => {
 
   it("gravar exige o segredo", async () => {
     await expect(record("errado", hash("a"))).rejects.toThrow(/forbidden/);
+    // quem le o banco encontra so o resumo da senha, que nao serve para gravar nem para refazer o hash do visitante
+    const [stored] = await q<{ secret_sha256: string }>("select secret_sha256 from public.site_tracking_secret");
+    await expect(record(stored!.secret_sha256, hash("a"))).rejects.toThrow(/forbidden/);
     await record(SECRET, hash("a"));
     expect(await q("select path, channel, city from public.site_events")).toEqual([{ path: "/", channel: "Direto", city: "Macaé" }]);
   });

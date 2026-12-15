@@ -24,9 +24,10 @@ create index site_events_created_at_idx on public.site_events (created_at);
 create index site_events_event_idx on public.site_events (event, created_at);
 create index site_events_visitor_idx on public.site_events (visitor_hash, created_at);
 
+-- So o SHA-256 da senha: ela tambem entra no hash do visitante, e guardada aqui permitiria refaze-lo.
 create table public.site_tracking_secret (
   id boolean primary key default true check (id),
-  secret text not null check (char_length(secret) >= 32)
+  secret_sha256 text not null check (secret_sha256 ~ '^[0-9a-f]{64}$')
 );
 
 -- RLS ligada e sem policy: acesso so pelas funcoes abaixo.
@@ -53,7 +54,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if not exists (select 1 from public.site_tracking_secret t where t.secret = p_secret) then
+  if not exists (select 1 from public.site_tracking_secret t where t.secret_sha256 = encode(sha256(convert_to(p_secret, 'UTF8')), 'hex')) then
     raise exception 'forbidden' using errcode = 'insufficient_privilege';
   end if;
 

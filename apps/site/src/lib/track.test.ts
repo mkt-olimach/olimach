@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { captureOrigem, externalReferrerHost, sendEvent, trackPageView, trackWhatsappClick } from "./track";
+import { captureOrigem, externalReferrerHost, sendEvent, startVisit, trackPageView, trackWhatsappClick } from "./track";
 
 function fakeStorage() {
   const data = new Map<string, string>();
@@ -65,6 +65,31 @@ describe("envio de acessos pelo site", () => {
       { ...visit, event: "page_view" },
       { ...visit, event: "whatsapp_click", course: "nr-35" },
     ]);
+  });
+
+  it("conta a visita e a campanha mesmo com o armazenamento do navegador bloqueado", async () => {
+    vi.stubGlobal("window", {
+      get sessionStorage() {
+        throw new Error("SecurityError");
+      },
+    });
+    vi.stubGlobal("location", { pathname: "/", search: "?origem=cartao", host: "olimach.com.br" });
+    trackPageView("/");
+    vi.stubGlobal("location", { pathname: "/validar", search: "", host: "olimach.com.br" });
+    trackPageView("/validar");
+    expect(await sent()).toMatchObject([
+      { path: "/", origem: "cartao" },
+      { path: "/validar", origem: "cartao" },
+    ]);
+  });
+
+  it("/galeria so redireciona: conta uma visita e mantem a campanha", async () => {
+    vi.stubGlobal("location", { pathname: "/galeria", search: "?origem=feira", host: "olimach.com.br" });
+    startVisit();
+    vi.stubGlobal("location", { pathname: "/", search: "", host: "olimach.com.br" });
+    trackPageView("/galeria");
+    trackPageView("/");
+    expect(await sent()).toMatchObject([{ path: "/", origem: "feira" }]);
   });
 
   it("nao envia o codigo do certificado", async () => {

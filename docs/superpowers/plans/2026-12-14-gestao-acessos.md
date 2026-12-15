@@ -196,7 +196,7 @@
 
 1. **Gerar o segredo** no terminal: `openssl rand -hex 32`. Guarde o valor (não comitar, não mandar por chat).
 2. **Supabase, SQL Editor:** colar e rodar `supabase/migrations/20261214000026_site_analytics.sql`.
-3. **Supabase, SQL Editor:** `insert into public.site_tracking_secret (secret) values ('<SEGREDO>') on conflict (id) do update set secret = excluded.secret;`
+3. **Supabase, SQL Editor:** comando em `docs/IMPLANTACAO_GESTAO.md` (o banco guarda só o SHA-256 do segredo).
 4. **Vercel, projeto do site** (Root Directory `apps/site`) → Settings → Environment Variables: criar `TRACK_SECRET` = `<SEGREDO>` em Production (e Preview, se quiser testar lá). Conferir que `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` já existem.
 5. **Publicar o código:** commit e push em `feat/update`, abrir o PR `feat/update` → `main` e fazer o merge. A Vercel publica site e painel a partir de `main`.
 6. **Conferir o site:** abrir o site, navegar e clicar no WhatsApp de um curso. No navegador (F12 → Rede) a chamada `/api/track` deve responder 204. Na Vercel → Logs, não pode aparecer `track 401`/`forbidden` (se aparecer, o segredo da Vercel e o do banco estão diferentes).
