@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ADMIN = "11111111-1111-4111-8111-111111111111";
@@ -609,5 +609,117 @@ describe("senha provisoria no convite", () => {
     const rows = await q<{ id: string; must_change_password: boolean }>(`select id, must_change_password from public.profiles where id in ('${ADMIN}', '${SECRETARIA}')`);
     expect(Object.fromEntries(rows.map((r) => [r.id, r.must_change_password]))).toEqual({ [ADMIN]: true, [SECRETARIA]: false });
     await db.exec(`update public.profiles set must_change_password = false where id = '${ADMIN}'`);
+  });
+});
+
+describe("acessos ao site (modulo Gestao)", () => {
+  const SECRET = "s".repeat(40);
+  const hash = (letter: string) => letter.repeat(64);
+
+  const record = (secret: string, visitor: string) =>
+    as("anon", null, () =>
+      q("select public.record_site_event($1, 'page_view', '/', null, 'Direto', null, null, 'BR', 'RJ', 'Macaé', $2)", [secret, visitor]),
+    );
+
+  const summary = async (from: string, to: string) =>
+    (await as("authenticated", ADMIN, () => q<{ s: Record<string, never> }>("select public.site_analytics_summary($1, $2) as s", [from, to])))[0]!
+      .s as unknown as {
+      totals: Record<string, number>;
+      daily: Array<{ day: string; visitors: number; views: number }>;
+      courses: Array<{ slug: string; name: string; visitors: number; clicks: number }>;
+      channels: Array<{ channel: string; visitors: number }>;
+      campaigns: Array<{ origem: string; visitors: number }>;
+      regions: Array<{ region: string; visitors: number }>;
+      cities: Array<{ city: string; region: string; visitors: number }>;
+      pages: Array<{ path: string; views: number }>;
+    };
+
+  beforeAll(async () => {
+    await q("insert into public.site_tracking_secret (secret) values ($1)", [SECRET]);
+  });
+
+  beforeEach(async () => {
+    await db.exec("delete from public.site_events");
+  });
+
+  it("ninguem le as tabelas direto, nem o admin", async () => {
+    for (const table of ["site_events", "site_tracking_secret"]) {
+      await expect(as("anon", null, () => q(`select * from public.${table}`)), table).rejects.toThrow(/permission denied/);
+      await expect(as("authenticated", ADMIN, () => q(`select * from public.${table}`)), table).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it("gravar exige o segredo", async () => {
+    await expect(record("errado", hash("a"))).rejects.toThrow(/forbidden/);
+    await record(SECRET, hash("a"));
+    expect(await q("select path, channel, city from public.site_events")).toEqual([{ path: "/", channel: "Direto", city: "Macaé" }]);
+  });
+
+  it("ignora acima de 100 eventos por visitante por dia, sem afetar outro visitante", async () => {
+    for (let i = 0; i < 105; i++) await record(SECRET, hash("a"));
+    await record(SECRET, hash("b"));
+    expect(await q("select visitor_hash, count(*)::int as n from public.site_events group by 1 order by 1")).toEqual([
+      { visitor_hash: hash("a"), n: 100 },
+      { visitor_hash: hash("b"), n: 1 },
+    ]);
+  });
+
+  it("so admin le o resumo", async () => {
+    const call = () => q("select public.site_analytics_summary('2026-01-01', '2026-01-07')");
+    await expect(as("authenticated", SECRETARIA, call)).rejects.toThrow(/forbidden/);
+    await expect(as("anon", null, call)).rejects.toThrow(/permission denied/);
+  });
+
+  it("resumo conta visitantes distintos por dia, no fuso de Sao Paulo", async () => {
+    await q(
+      `insert into public.site_events (created_at, event, path, course_slug, channel, origem, region, city, visitor_hash) values
+        ('2026-01-05 12:00-03', 'page_view', '/', null, 'Google', null, 'RJ', 'Macaé', $1),
+        ('2026-01-05 12:01-03', 'page_view', '/', null, 'Google', null, 'RJ', 'Macaé', $1),
+        ('2026-01-05 23:30-03', 'page_view', '/validar', null, 'Google', null, 'RJ', 'Macaé', $1),
+        ('2026-01-05 13:00-03', 'page_view', '/', null, 'Campanha', 'qr', 'SP', 'Santos', $2),
+        ('2026-01-05 12:02-03', 'whatsapp_click', '/', 'nr-10', 'Google', null, 'RJ', 'Macaé', $1),
+        ('2026-01-05 12:03-03', 'whatsapp_click', '/', 'nr-10', 'Google', null, 'RJ', 'Macaé', $1),
+        ('2026-01-05 13:01-03', 'whatsapp_click', '/', 'curso-apagado', 'Campanha', 'qr', 'SP', 'Santos', $2)`,
+      [hash("a"), hash("b")],
+    );
+    const [course] = await q<{ name: string }>("select name from public.courses where slug = 'nr-10'");
+    const s = await summary("2026-01-05", "2026-01-06");
+    expect(s.totals).toEqual({ views: 4, visitors: 2, whatsapp_clicks: 3, visitors_who_clicked: 2 });
+    expect(s.daily).toEqual([
+      { day: "2026-01-05", visitors: 2, views: 4 },
+      { day: "2026-01-06", visitors: 0, views: 0 },
+    ]);
+    expect(s.courses).toEqual([
+      { slug: "nr-10", name: course!.name, visitors: 1, clicks: 2 },
+      { slug: "curso-apagado", name: "curso-apagado", visitors: 1, clicks: 1 },
+    ]);
+    expect(s.channels).toEqual([{ channel: "Campanha", visitors: 1 }, { channel: "Google", visitors: 1 }]);
+    expect(s.campaigns).toEqual([{ origem: "qr", visitors: 1 }]);
+    expect(s.regions).toEqual([{ region: "RJ", visitors: 1 }, { region: "SP", visitors: 1 }]);
+    expect(s.cities).toEqual([{ city: "Macaé", region: "RJ", visitors: 1 }, { city: "Santos", region: "SP", visitors: 1 }]);
+    expect(s.pages).toEqual([{ path: "/", views: 3 }, { path: "/validar", views: 1 }]);
+  });
+
+  it("estado de outro pais entra como Exterior, sem se misturar com os do Brasil", async () => {
+    await q(
+      `insert into public.site_events (created_at, event, path, channel, country, region, visitor_hash) values
+        ('2026-01-05 12:00-03', 'page_view', '/', 'Direto', 'BR', 'PA', $1),
+        ('2026-01-05 12:00-03', 'page_view', '/', 'Direto', 'US', 'PA', $2)`,
+      [hash("a"), hash("b")],
+    );
+    const s = await summary("2026-01-05", "2026-01-05");
+    expect(s.regions).toEqual([{ region: "Exterior", visitors: 1 }, { region: "PA", visitors: 1 }]);
+  });
+
+  it("periodo sem dados devolve listas vazias e dias zerados", async () => {
+    const s = await summary("2026-02-01", "2026-02-07");
+    expect(s.totals).toEqual({ views: 0, visitors: 0, whatsapp_clicks: 0, visitors_who_clicked: 0 });
+    expect(s.daily).toHaveLength(7);
+    for (const list of [s.courses, s.channels, s.campaigns, s.regions, s.cities, s.pages]) expect(list).toEqual([]);
+  });
+
+  it("recusa intervalo invertido ou maior que 366 dias", async () => {
+    await expect(summary("2026-02-07", "2026-02-01")).rejects.toThrow(/invalid_range/);
+    await expect(summary("2025-01-01", "2026-12-31")).rejects.toThrow(/invalid_range/);
   });
 });
