@@ -6,6 +6,7 @@ describe("regras da coleta de acessos", () => {
     expect(sanitizePath("/")).toBe("/");
     expect(sanitizePath("/validar")).toBe("/validar");
     expect(sanitizePath("/validar/")).toBe("/validar");
+    expect(sanitizePath("/apresentacao?origem=qr")).toBe("/apresentacao");
     expect(sanitizePath("/privacidade?x=1#y")).toBe("/privacidade");
     expect(sanitizePath("/validar/AB12CD34EF?x=1#y")).toBe("/validar/codigo");
     expect(sanitizePath("/prova/tok123")).toBe("/prova/token");

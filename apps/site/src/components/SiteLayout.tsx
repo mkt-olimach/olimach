@@ -102,7 +102,7 @@ export function SiteLayout() {
     <div className="bg-surface">
       {/* Largura total: fundos e faixas ocupam a tela inteira; so o conteudo tem largura maxima. */}
       <div>
-        <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
+        <header className="print:hidden sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
           <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-6 px-5 py-1 md:px-10">
             <Link to="/" aria-label={`${company.name}, página inicial`} className="shrink-0">
               <BrandLogo src={company.logoUrl ?? undefined} name={company.name} className="h-20 w-auto md:h-24" />
@@ -153,7 +153,7 @@ export function SiteLayout() {
           <Outlet />
         </main>
 
-        <footer className="bg-[#092744] text-white">
+        <footer className="print:hidden bg-[#092744] text-white">
           <div className="mx-auto grid max-w-[1400px] gap-10 px-5 pb-10 pt-12 text-xs md:px-10 lg:grid-cols-[1.5fr_0.75fr_0.75fr_1.2fr]">
             <div>
               <BrandLogo src={company.logoUrl ?? undefined} name={company.name} className="h-24 w-auto rounded-lg bg-white p-2" />
@@ -227,7 +227,7 @@ export function SiteLayout() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label={`Conversar com ${company.name} pelo WhatsApp`}
-        className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-[#1cbd65] p-4 text-sm font-extrabold text-white shadow-lg transition-transform hover:-translate-y-1 sm:px-5 sm:py-3.5"
+        className="fixed bottom-5 right-5 z-40 flex print:hidden items-center gap-2 rounded-full bg-[#1cbd65] p-4 text-sm font-extrabold text-white shadow-lg transition-transform hover:-translate-y-1 sm:px-5 sm:py-3.5"
       >
         <MessageCircle size={24} aria-hidden />
         <span className="hidden sm:inline">Fale conosco</span>

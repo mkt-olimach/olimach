@@ -35,6 +35,7 @@ describe("acessos ao site no painel", () => {
 
   it("da nome as paginas do site", () => {
     expect(pageLabel("/")).toBe("Página inicial");
+    expect(pageLabel("/apresentacao")).toBe("Apresentação comercial");
     expect(pageLabel("/nova")).toBe("/nova");
   });
 });

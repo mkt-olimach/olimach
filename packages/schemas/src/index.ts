@@ -86,6 +86,8 @@ export const publicCourseSchema = z.object({
   modality: courseModalitySchema,
   description: z.string(),
   cover_path: z.string().nullable(),
+  // opcional: o RPC anterior a migracao 27 nao devolve a validade
+  validity_months: z.number().nullish(),
 });
 export type PublicCourse = z.infer<typeof publicCourseSchema>;
 

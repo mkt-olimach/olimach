@@ -12,7 +12,7 @@ export interface TrackBody {
   origem?: string | null;
 }
 
-const KNOWN_PATHS = new Set(["/", "/galeria", "/validar", "/privacidade"]);
+const KNOWN_PATHS = new Set(["/", "/galeria", "/validar", "/privacidade", "/apresentacao"]);
 
 /** Nunca devolve codigo de certificado, token de prova nem endereco desconhecido (pode ter dado pessoal). */
 export function sanitizePath(path: string): string {

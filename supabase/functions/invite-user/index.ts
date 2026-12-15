@@ -2,7 +2,7 @@
 // nova senha para outro usuario (Configuracoes > Equipe > Definir senha).
 // Unico ponto do projeto que usa service_role: criar contas no Auth exige a chave privada, que nunca vai ao navegador.
 // O chamador e validado com o JWT dele (is_admin); o perfil e gravado com o JWT do chamador (RLS + auditoria).
-// Segredo: ADMIN_URL (endereco do painel, ex.: https://admin.olimach.com.br). SUPABASE_URL, SUPABASE_ANON_KEY e
+// Segredo: ADMIN_URL (endereco do painel, ex.: https://admin.olimachtreinamentos.com.br). SUPABASE_URL, SUPABASE_ANON_KEY e
 // SUPABASE_SERVICE_ROLE_KEY ja existem no ambiente das Edge Functions.
 import { createClient } from "@supabase/supabase-js";
 
