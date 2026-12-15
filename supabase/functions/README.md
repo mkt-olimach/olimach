@@ -10,10 +10,10 @@ sem `service_role`.
 
 | Segredo | Exemplo | Para que |
 |---|---|---|
-| `SITE_URL` | `https://www.olimach.com.br` | endereco do QR code (`<SITE_URL>/validar/<codigo>`) |
+| `SITE_URL` | `https://www.olimachtreinamentos.com.br` | endereco do QR code (`<SITE_URL>/validar/<codigo>`) |
 | `COMPANY_LEGAL_NAME` | razao social completa | rodape do certificado |
 | `COMPANY_CNPJ` | `00.000.000/0001-00` | rodape do certificado |
-| `ALLOWED_ORIGIN` (opcional) | `https://admin.olimach.com.br` | CORS; padrao `*` |
+| `ALLOWED_ORIGIN` (opcional) | `https://admin.olimachtreinamentos.com.br` | CORS; padrao `*` |
 
 `SUPABASE_URL` e `SUPABASE_ANON_KEY` ja existem no ambiente das funcoes. Sem os tres segredos, a funcao recusa a
 emissao (422): o certificado exige razao social e CNPJ (NR-01).
@@ -40,7 +40,7 @@ projeto que usa a `service_role` (necessaria para criar contas e trocar senhas n
 
 | Segredo | Exemplo | Para que |
 |---|---|---|
-| `ADMIN_URL` | `https://admin.olimach.com.br` | destino do link do convite (`<ADMIN_URL>/redefinir-senha`) |
+| `ADMIN_URL` | `https://admin.olimachtreinamentos.com.br` | destino do link do convite (`<ADMIN_URL>/redefinir-senha`) |
 
 ```bash
 supabase functions deploy invite-user

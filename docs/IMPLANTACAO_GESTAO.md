@@ -56,8 +56,8 @@ Se nada aparecer, veja os logs da função `/api/track` na Vercel. A resposta ao
 
 Acrescente `?origem=` ao endereço do site. Use letras sem acento, números, hífen ou sublinhado:
 
-- QR code do cartão: `?origem=qr`
-- Apresentação comercial: `?origem=apresentacao`
+- QR code do cartão: `https://www.olimachtreinamentos.com.br/?origem=qr`
+- Apresentação comercial: `https://www.olimachtreinamentos.com.br/?origem=apresentacao`
 
 Cada nome aparece no bloco Campanhas.
 
