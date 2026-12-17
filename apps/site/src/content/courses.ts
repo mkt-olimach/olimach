@@ -10,6 +10,8 @@ export interface SiteCourse {
   tag: string;
   /** Capa enviada no painel (URL publica). Ausente na lista estatica. */
   coverUrl?: string | null;
+  /** Imagem da apresentacao comercial enviada no painel. Ausente = o treinamento aparece sem imagem. */
+  portfolioUrl?: string | null;
   workloadHours?: number;
   theoryHours?: number;
   practiceHours?: number;

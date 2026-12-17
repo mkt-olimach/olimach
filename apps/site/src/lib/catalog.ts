@@ -7,8 +7,8 @@ import type { SiteCourse } from "../content/courses";
 const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "");
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
-/** Capas ficam em bucket publico (course-covers); o caminho vem do RPC, nunca de entrada do usuario. */
-function coverUrl(path: string | null): string | null {
+/** Capas e imagens do portfolio ficam em bucket publico (course-covers); o caminho vem do RPC, nunca de entrada do usuario. */
+function imageUrl(path: string | null | undefined): string | null {
   if (!url || !path) return null;
   return `${url}/storage/v1/object/public/course-covers/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
@@ -36,7 +36,8 @@ export async function fetchCatalog(signal?: AbortSignal): Promise<SiteCourse[] |
       category: c.category,
       summary: c.description.trim() || null,
       tag: tagFor(c),
-      coverUrl: coverUrl(c.cover_path),
+      coverUrl: imageUrl(c.cover_path),
+      portfolioUrl: imageUrl(c.portfolio_path),
       workloadHours: c.workload_hours,
       theoryHours: c.theory_hours,
       practiceHours: c.practice_hours,

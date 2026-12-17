@@ -88,6 +88,8 @@ export const publicCourseSchema = z.object({
   cover_path: z.string().nullable(),
   // opcional: o RPC anterior a migracao 27 nao devolve a validade
   validity_months: z.number().nullish(),
+  // opcional: o RPC anterior a migracao 31 nao devolve a imagem do portfolio
+  portfolio_path: z.string().nullish(),
 });
 export type PublicCourse = z.infer<typeof publicCourseSchema>;
 
