@@ -11,6 +11,8 @@ export interface ImagePreset {
 
 /** Capa do card do curso (aparece com no maximo ~600 px de largura no site). */
 export const COVER_PRESET: ImagePreset = { maxSize: 1280, type: "image/webp", quality: 0.8 };
+/** Imagem do treinamento na apresentacao: ~500 px na tela e 86 mm no A4 (cerca de 300 dpi). */
+export const PORTFOLIO_PRESET: ImagePreset = { maxSize: 1080, type: "image/webp", quality: 0.8 };
 /** Foto da galeria (abre ampliada). */
 export const GALLERY_PRESET: ImagePreset = { maxSize: 1920, type: "image/webp", quality: 0.8 };
 /** Logo: PNG, porque o PDF do certificado nao le WebP. */

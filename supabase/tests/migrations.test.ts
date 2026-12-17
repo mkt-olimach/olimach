@@ -224,6 +224,17 @@ describe("RLS", () => {
     }
   });
 
+  it("imagem do portfolio: opcional, so admin grava, e a vitrine devolve o caminho", async () => {
+    const save = "update public.courses set portfolio_path = 'nr-10-portfolio.webp' where slug = 'nr-10' returning slug";
+    const read = () => as("anon", null, () => q("select portfolio_path from public.public_courses() where slug = 'nr-10'"));
+    expect(await read()).toEqual([{ portfolio_path: null }]);
+    expect(await as("authenticated", SECRETARIA, () => q(save))).toEqual([]);
+    expect(await as("authenticated", ADMIN, () => q(save))).toHaveLength(1);
+    expect(await read()).toEqual([{ portfolio_path: "nr-10-portfolio.webp" }]);
+    await expect(db.query("update public.courses set portfolio_path = $1 where slug = 'nr-10'", ["x".repeat(201)])).rejects.toThrow(/check/);
+    await db.exec("update public.courses set portfolio_path = null where slug = 'nr-10'");
+  });
+
   it("carga horaria total e a soma da teorica e da pratica; a vitrine devolve a divisao", async () => {
     await q("insert into public.courses (slug, name, category, workload_hours, theory_hours, practice_hours) values ('split-ok', 'Split Ok', 'profissionalizante', 10, 6, 4)");
     await q("insert into public.courses (slug, name, category, workload_hours) values ('split-legado', 'Split Legado', 'profissionalizante', 7)");

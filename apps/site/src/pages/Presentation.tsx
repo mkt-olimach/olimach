@@ -12,12 +12,41 @@ import { courseFacts, groupCourses } from "../lib/presentation";
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const PAGE_LINK = `${window.location.origin}/apresentacao?origem=apresentacao`;
 
-/** Sem a capa do curso: sao artes de divulgacao ao aluno, algumas com preco. */
-function CourseItem({ course }: { course: SiteCourse }) {
+/** Espera as imagens dos cursos antes de abrir a impressao, para nenhuma sair em branco (no maximo 8 s). */
+async function printPage() {
+  const pending = [...document.querySelectorAll<HTMLImageElement>("img[data-course-image]")].filter((img) => !img.complete);
+  if (pending.length > 0) {
+    const loaded = Promise.all(pending.map((img) => img.decode().catch(() => undefined)));
+    await Promise.race([loaded, new Promise((resolve) => setTimeout(resolve, 8000))]);
+  }
+  window.print();
+}
+
+/** Usa a imagem do portfolio, nunca a capa: as capas sao artes de divulgacao ao aluno, algumas com preco. */
+function CourseItem({ course, groupHasImages }: { course: SiteCourse; groupHasImages: boolean }) {
   const wa = useWhatsapp();
   const facts = courseFacts(course);
+  const [imageFailed, setImageFailed] = useState(false);
+  const image = imageFailed ? null : course.portfolioUrl;
   return (
-    <li className="break-inside-avoid rounded-[15px] border border-line bg-surface p-5 print:rounded-none print:border-x-0 print:border-t-0 print:px-0 print:py-2">
+    <li
+      className={cn(
+        "break-inside-avoid overflow-hidden rounded-[15px] border border-line bg-surface p-5 print:rounded-none print:border-x-0 print:border-t-0 print:px-0 print:py-2",
+        // Ao lado de um com imagem, o cartao sem imagem nao estica (viraria uma caixa vazia).
+        groupHasImages && !image && "self-start",
+      )}
+    >
+      {image && (
+        // Sem lazy: imagem fora da tela sairia em branco ao imprimir pelo menu do navegador.
+        <img
+          src={image}
+          alt=""
+          data-course-image
+          decoding="async"
+          onError={() => setImageFailed(true)}
+          className="-mx-5 -mt-5 mb-4 aspect-video w-[calc(100%+2.5rem)] max-w-none bg-canvas object-cover print:mx-0 print:mb-2 print:mt-0 print:w-full print:rounded-[2mm]"
+        />
+      )}
       <h3 className="text-base leading-snug text-navy-900 print:text-[10pt]">{course.name}</h3>
       {facts.length > 0 && <p className="mt-1 text-xs font-semibold text-orange-600 print:mt-0.5 print:text-[8.5pt]">{facts.join(" · ")}</p>}
       {course.summary && <p className="mt-1.5 text-xs text-muted print:mt-0.5 print:text-[8.5pt] print:leading-snug print:text-ink">{course.summary}</p>}
@@ -86,7 +115,7 @@ export function Presentation() {
                   <MessageCircle size={17} aria-hidden /> Falar no WhatsApp
                 </a>
               )}
-              <button type="button" onClick={() => window.print()} disabled={loading || !ready} className={buttonClasses("secondary", "landing")}>
+              <button type="button" onClick={() => void printPage()} disabled={loading || !ready} className={buttonClasses("secondary", "landing")}>
                 <Printer size={17} aria-hidden /> Imprimir ou salvar PDF
               </button>
             </div>
@@ -131,7 +160,7 @@ export function Presentation() {
             </div>
             <ul className="mt-4 grid gap-3 md:grid-cols-2 print:mt-1 print:grid-cols-2 print:gap-x-6 print:gap-y-0">
               {group.courses.map((course) => (
-                <CourseItem key={course.slug} course={course} />
+                <CourseItem key={course.slug} course={course} groupHasImages={group.courses.some((c) => c.portfolioUrl)} />
               ))}
             </ul>
           </section>

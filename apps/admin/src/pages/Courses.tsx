@@ -2,14 +2,15 @@ import { courseInputSchema, slugify } from "@olimach/schemas";
 import type { CourseCategory } from "@olimach/schemas";
 import { Badge, Button, cn } from "@olimach/ui";
 import { FileDown, FileSpreadsheet, ImagePlus, Languages, Pencil, Plus, Power, Search, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ConfirmDialog, Field, Modal, PageHeader, dbErrorMessage, inputClass } from "../components/ui";
 import { isAdminRole, useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { useToast } from "../lib/toast";
 import { RichTextEditor } from "../components/RichTextEditor";
-import { COVER_PRESET, compressImage } from "../lib/image";
+import { COURSE_IMAGE_BUCKET, CourseImageField, courseImageUrl, useCourseImage } from "../components/CourseImageField";
+import { COVER_PRESET, PORTFOLIO_PRESET, compressImage } from "../lib/image";
 import type { CompressedImage } from "../lib/image";
 import { useCompany } from "../lib/company";
 import { downloadBlob, loadLogo } from "../lib/download";
@@ -30,19 +31,10 @@ interface CourseRow {
   technical_reference_en: string;
   description: string;
   cover_path: string | null;
+  portfolio_path?: string | null;
   modality: "presencial" | "online" | "hibrido";
   validity_months: number | null;
   active: boolean;
-}
-
-const COVER_BUCKET = "course-covers";
-/** Limite do arquivo escolhido; antes do envio a imagem e reduzida e convertida para WebP (ver lib/image). */
-const COVER_MAX_BYTES = 15 * 1024 * 1024;
-const COVER_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-
-function coverUrl(path: string | null): string | null {
-  if (!path || !supabase) return null;
-  return supabase.storage.from(COVER_BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
 const categoryLabel: Record<CourseCategory, string> = {
@@ -54,6 +46,8 @@ const modalityLabel = { presencial: "Presencial", online: "Online", hibrido: "H�
 const BASE_COLUMNS = "id, slug, name, category, nr_code, workload_hours, theory_hours, practice_hours, syllabus, technical_reference, description, cover_path, modality, validity_months, active";
 /** Campos em ingles (migracao 25). Sem a migracao aplicada, o painel segue funcionando sem eles. */
 const EN_COLUMNS = "name_en, syllabus_en, technical_reference_en";
+/** Imagem do portfolio (migracao 31), tambem opcional ate a migracao ser aplicada. */
+const PORTFOLIO_COLUMN = "portfolio_path";
 const EN_KEYS = ["name_en", "syllabus_en", "technical_reference_en"] as const;
 
 interface FormState {
@@ -114,12 +108,14 @@ function CourseForm({
   course,
   existingSlugs,
   hasEnglish,
+  hasPortfolio,
   onSaved,
   onClose,
 }: {
   course: CourseRow | null;
   existingSlugs: Set<string>;
   hasEnglish: boolean;
+  hasPortfolio: boolean;
   onSaved: () => void;
   onClose: () => void;
 }) {
@@ -128,28 +124,8 @@ function CourseForm({
   const [slugTouched, setSlugTouched] = useState(Boolean(course));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [coverFile, setCoverFile] = useState<File | null>(null);
-  const [coverPreview, setCoverPreview] = useState<string | null>(null);
-  const [removeCover, setRemoveCover] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!coverFile) return setCoverPreview(null);
-    const url = URL.createObjectURL(coverFile);
-    setCoverPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [coverFile]);
-
-  const currentCover = coverPreview ?? (removeCover ? null : coverUrl(course?.cover_path ?? null));
-
-  function pickCover(file: File | undefined) {
-    if (!file) return;
-    if (!COVER_TYPES[file.type]) return setErrors((e) => ({ ...e, cover: "Use uma imagem PNG, JPG ou WebP." }));
-    if (file.size > COVER_MAX_BYTES) return setErrors((e) => ({ ...e, cover: "A imagem deve ter até 15 MB." }));
-    setErrors((e) => ({ ...e, cover: "" }));
-    setCoverFile(file);
-    setRemoveCover(false);
-  }
+  const cover = useCourseImage(course?.cover_path ?? null);
+  const portfolio = useCourseImage(course?.portfolio_path ?? null);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setValues((v) => ({ ...v, [key]: value }));
 
@@ -191,43 +167,45 @@ function CourseForm({
     setErrors({});
     setBusy(true);
 
-    const previousCover = course?.cover_path ?? null;
-    let coverPath = removeCover ? null : previousCover;
-    let uploaded: string | null = null;
-    if (coverFile) {
-      let image: CompressedImage;
+    const images = [
+      { image: cover, column: "cover_path", suffix: "", preset: COVER_PRESET, name: "imagem de capa" },
+      ...(hasPortfolio ? [{ image: portfolio, column: "portfolio_path", suffix: "-portfolio", preset: PORTFOLIO_PRESET, name: "imagem do portfólio" }] : []),
+    ];
+    const bucket = supabase.storage.from(COURSE_IMAGE_BUCKET);
+    const paths: Record<string, string | null> = {};
+    const uploaded: string[] = [];
+    // Nao deixa arquivo orfao quando o envio ou o cadastro falha.
+    const fail = async (message: string) => {
+      if (uploaded.length) await bucket.remove(uploaded);
+      setBusy(false);
+      toast.error(message);
+    };
+    for (const { image, column, suffix, preset, name } of images) {
+      paths[column] = image.keptPath;
+      if (!image.file) continue;
+      let compressed: CompressedImage;
       try {
-        image = await compressImage(coverFile, COVER_PRESET);
+        compressed = await compressImage(image.file, preset);
       } catch {
-        setBusy(false);
-        toast.error("Não foi possível ler a imagem de capa. Tente outro arquivo.");
-        return;
+        return fail(`Não foi possível ler a ${name}. Tente outro arquivo.`);
       }
-      const path = `${parsed.data.slug}-${Date.now()}.${image.extension}`;
-      const { error: uploadError } = await supabase.storage.from(COVER_BUCKET).upload(path, image.blob, { contentType: image.type, cacheControl: "31536000" });
-      if (uploadError) {
-        setBusy(false);
-        toast.error("Não foi possível enviar a imagem de capa. Tente novamente.");
-        return;
-      }
-      uploaded = path;
-      coverPath = path;
+      const path = `${parsed.data.slug}${suffix}-${Date.now()}.${compressed.extension}`;
+      const { error: uploadError } = await bucket.upload(path, compressed.blob, { contentType: compressed.type, cacheControl: "31536000" });
+      if (uploadError) return fail(`Não foi possível enviar a ${name}. Tente novamente.`);
+      uploaded.push(path);
+      paths[column] = path;
     }
 
     const data: Partial<typeof parsed.data> = { ...parsed.data };
     if (!hasEnglish) for (const key of EN_KEYS) delete data[key];
-    const payload = { ...data, cover_path: coverPath };
+    const payload = { ...data, ...paths };
     const { error } = course
       ? await supabase.from("courses").update(payload).eq("id", course.id)
       : await supabase.from("courses").insert(payload);
+    if (error) return fail(dbErrorMessage(error, { unique: "Já existe um treinamento com este identificador." }));
+    const replaced = images.flatMap(({ image, column }) => (image.savedPath && image.savedPath !== paths[column] ? [image.savedPath] : []));
+    if (replaced.length) await bucket.remove(replaced);
     setBusy(false);
-    if (error) {
-      // nao deixa arquivo orfao quando o cadastro falha
-      if (uploaded) await supabase.storage.from(COVER_BUCKET).remove([uploaded]);
-      toast.error(dbErrorMessage(error, { unique: "Já existe um treinamento com este identificador." }));
-      return;
-    }
-    if (previousCover && previousCover !== coverPath) await supabase.storage.from(COVER_BUCKET).remove([previousCover]);
     toast.success(course ? "Treinamento atualizado." : "Treinamento cadastrado.");
     onSaved();
   }
@@ -344,43 +322,25 @@ function CourseForm({
           )}
         </Field>
 
-        <Field label="Imagem de capa" error={errors.cover} hint="PNG, JPG ou WebP, até 15 MB. Proporção sugerida 16:9 (ex.: 1280 x 720). A imagem é reduzida e otimizada antes do envio. Aparece no card do site.">
-          {(p) => (
-            <div className="flex items-center gap-4">
-              <div className="grid h-[88px] w-40 shrink-0 place-items-center overflow-hidden rounded-[10px] border border-dashed border-line bg-canvas text-muted">
-                {currentCover ? <img src={currentCover} alt="Pré-visualização da capa" className="h-full w-full object-cover" /> : <ImagePlus size={24} aria-hidden />}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  {...p}
-                  ref={fileInput}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="sr-only"
-                  onChange={(e) => {
-                    pickCover(e.target.files?.[0]);
-                    e.target.value = "";
-                  }}
-                />
-                <Button variant="secondary" onClick={() => fileInput.current?.click()} disabled={busy}>
-                  {currentCover ? "Trocar imagem" : "Enviar imagem"}
-                </Button>
-                {currentCover && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      setCoverFile(null);
-                      setRemoveCover(true);
-                    }}
-                    disabled={busy}
-                  >
-                    Remover
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-        </Field>
+        <CourseImageField
+          label="Imagem de capa"
+          hint="PNG, JPG ou WebP, até 15 MB. Proporção sugerida 16:9 (ex.: 1280 x 720). A imagem é reduzida e otimizada antes do envio. Aparece no card do site."
+          image={cover}
+          disabled={busy}
+        />
+
+        {hasPortfolio ? (
+          <CourseImageField
+            label="Imagem do portfólio"
+            hint="Opcional. Aparece acima do treinamento na apresentação comercial e no PDF. Mesmos formatos e proporção da capa. Sem imagem, o treinamento aparece só com o texto."
+            image={portfolio}
+            disabled={busy}
+          />
+        ) : (
+          <p className="rounded-btn-admin bg-canvas p-3 text-xs text-muted">
+            Imagem do portfólio indisponível: aplique a migração 20261217000031_course_portfolio_image.sql no Supabase.
+          </p>
+        )}
 
         <Field label="Conteúdo programático" error={errors.syllabus} hint="Impresso na frente do certificado; se não couber, continua na segunda página. A formatação (negrito, cores, realce, listas, alinhamento) sai no PDF.">
           {(p) => <RichTextEditor {...p} minHeight={180} value={values.syllabus} onChange={(html) => set("syllabus", html)} />}
@@ -448,15 +408,20 @@ export function Courses() {
   const [removing, setRemoving] = useState<CourseRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [hasEnglish, setHasEnglish] = useState(true);
+  const [hasPortfolio, setHasPortfolio] = useState(true);
   const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     if (!supabase) return;
     const query = (columns: string) => supabase!.from("courses").select(columns).order("name");
-    let result = await query(`${BASE_COLUMNS}, ${EN_COLUMNS}`);
-    // 42703 = coluna inexistente: migracao dos campos em ingles ainda nao aplicada.
-    const english = result.error?.code !== "42703";
+    // 42703 = coluna inexistente: tenta de novo sem os campos das migracoes ainda nao aplicadas.
+    const missing = (r: { error: { code: string } | null }) => r.error?.code === "42703";
+    let result = await query(`${BASE_COLUMNS}, ${EN_COLUMNS}, ${PORTFOLIO_COLUMN}`);
+    const portfolio = !missing(result);
+    if (!portfolio) result = await query(`${BASE_COLUMNS}, ${EN_COLUMNS}`);
+    const english = !missing(result);
     if (!english) result = await query(BASE_COLUMNS);
+    setHasPortfolio(portfolio);
     setHasEnglish(english);
     if (result.error) setError(true);
     else {
@@ -567,8 +532,8 @@ export function Courses() {
                 <tr key={c.id} className="border-b border-line text-[11px] text-[#4b5b70]">
                   <td className="px-2.5 py-3">
                     <span className="flex items-center gap-3">
-                      {coverUrl(c.cover_path) ? (
-                        <img src={coverUrl(c.cover_path) ?? undefined} alt="" loading="lazy" className="h-9 w-14 shrink-0 rounded-md object-cover" />
+                      {courseImageUrl(c.cover_path) ? (
+                        <img src={courseImageUrl(c.cover_path) ?? undefined} alt="" loading="lazy" className="h-9 w-14 shrink-0 rounded-md object-cover" />
                       ) : (
                         <span className="grid h-9 w-14 shrink-0 place-items-center rounded-md bg-canvas text-muted" aria-hidden>
                           <ImagePlus size={15} />
@@ -631,6 +596,7 @@ export function Courses() {
           course={editing === "new" ? null : editing}
           existingSlugs={new Set(rows.map((r) => r.slug))}
           hasEnglish={hasEnglish}
+          hasPortfolio={hasPortfolio}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

@@ -38,3 +38,9 @@ Agrupamento e ordem, rótulo de validade, dados exibidos por curso, RPC com vali
 - Em **Portfólio**: título e texto do topo, de "Sobre a empresa" e de "Certificado" (migração 29, tabela `portfolio_texts`).
 - Campo vazio usa o texto padrão, com o nome e a cidade da empresa. Valem também para a impressão.
 - A página espera os textos do painel antes de mostrá-los, para não trocar de texto na frente do visitante.
+
+## Imagem do portfólio por treinamento (2026-12-17, pedido do cliente)
+
+- Campo opcional no cadastro de treinamentos, separado da capa (migração 31, `courses.portfolio_path`, bucket `course-covers`).
+- Aparece acima do treinamento na página e no PDF, em 16:9. Sem imagem, o treinamento sai só com o texto; a capa nunca é usada no lugar.
+- O botão de imprimir espera as imagens carregarem (no máximo 8 s).
