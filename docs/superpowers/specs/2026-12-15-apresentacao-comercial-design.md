@@ -24,3 +24,11 @@ Data: 2026-12-15. Status: aprovado pelo usuário e pelo cliente (proposta de R$ 
 ## Testes
 
 Agrupamento e ordem, rótulo de validade, dados exibidos por curso, RPC com validade, caminho conhecido na contagem. Conferência visual no celular, no computador e no PDF gerado.
+
+## Vídeo no topo (2026-12-17, pedido do cliente)
+
+- Topo dividido ao meio no computador: texto e botões à esquerda, vídeo do YouTube à direita. No celular, vídeo abaixo do texto. Na impressão, sem vídeo.
+- Configurado no painel em **Portfólio** (só administradores): link, título, início, fim, iniciar sozinho, som, repetir, controles e exibir ou não.
+- Navegadores bloqueiam início automático com som: com as duas opções, o vídeo começa mudo e mostra o botão "Ativar som".
+- O banco guarda só o código do vídeo (migração 28). O player usa `youtube-nocookie.com`, único domínio liberado em `frame-src`.
+- Sem vídeo cadastrado, a metade direita mostra só a foto de fundo.

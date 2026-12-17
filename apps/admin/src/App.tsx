@@ -10,6 +10,7 @@ import { Gallery } from "./pages/Gallery";
 import { Login } from "./pages/Login";
 import { Management } from "./pages/Management";
 import { People } from "./pages/People";
+import { Portfolio } from "./pages/Portfolio";
 import { Reports } from "./pages/Reports";
 import { Settings } from "./pages/Settings";
 import { Students } from "./pages/Students";
@@ -31,6 +32,7 @@ export function App() {
         <Route path="/instrutores" element={<People />} />
         <Route path="/provas" element={<Exams />} />
         <Route path="/galeria" element={<Gallery />} />
+        <Route path="/portfolio" element={<Portfolio />} />
         <Route path="/relatorios" element={<Reports />} />
         <Route path="/gestao" element={<Management />} />
         <Route path="/configuracoes" element={<Settings />} />

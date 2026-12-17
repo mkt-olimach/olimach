@@ -42,6 +42,14 @@ export function Privacy() {
           </p>
         </section>
         <section>
+          <h2 className="text-xl">Vídeos do YouTube</h2>
+          <p className="mt-2 text-muted">
+            A página de apresentação comercial pode exibir um vídeo do YouTube, no modo de privacidade reforçada. Ao
+            carregar o vídeo, o YouTube recebe dados do acesso, como o endereço IP, e os trata conforme a política de
+            privacidade do Google.
+          </p>
+        </section>
+        <section>
           <h2 className="text-xl">Seus direitos</h2>
           <p className="mt-2 text-muted">
             Você pode solicitar confirmação de tratamento, acesso, correção e demais direitos previstos na Lei

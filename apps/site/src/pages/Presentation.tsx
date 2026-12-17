@@ -1,12 +1,15 @@
-import { BrandLogo, buttonClasses } from "@olimach/ui";
+import { youtubeEmbedUrl } from "@olimach/schemas";
+import { BrandLogo, YoutubePlayer, buttonClasses } from "@olimach/ui";
 import { ArrowUpRight, Mail, MapPin, MessageCircle, Phone, Printer } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import type { SiteCourse } from "../content/courses";
 import { useCatalog } from "../lib/catalog";
 import { useCompany, useWhatsapp } from "../lib/company";
+import { usePortfolioVideo } from "../lib/portfolio";
 import { courseFacts, groupCourses } from "../lib/presentation";
 
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const PAGE_LINK = `${window.location.origin}/apresentacao?origem=apresentacao`;
 
 /** Sem a capa do curso: sao artes de divulgacao ao aluno, algumas com preco. */
@@ -39,6 +42,7 @@ export function Presentation() {
   const company = useCompany();
   const wa = useWhatsapp();
   const { courses, loading } = useCatalog();
+  const video = usePortfolioVideo();
   const groups = useMemo(() => groupCourses(courses), [courses]);
   const [qr, setQr] = useState<string | null>(null);
 
@@ -65,25 +69,37 @@ export function Presentation() {
       <section className="relative isolate overflow-hidden bg-navy-900 print:overflow-visible print:bg-transparent">
         <img src="/assets/images/hero-offshore.webp" alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-[64%_center] print:hidden" />
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-navy-900/95 via-navy-900/85 to-navy-900/50 print:hidden" aria-hidden />
-        <div className="mx-auto max-w-[1100px] px-5 py-14 md:px-10 md:py-20 print:border-b-2 print:border-orange-500 print:p-0 print:pb-4">
-          <BrandLogo src={company.logoUrl ?? undefined} name={company.name} className="mb-3 hidden h-20 w-auto print:block" />
-          <p className="text-xs font-bold text-white/80 print:hidden">{company.name}</p>
-          <h1 className="mt-3 max-w-2xl text-3xl leading-tight !text-white md:text-5xl print:mt-1 print:max-w-none print:text-[20pt] print:!text-navy-900">
-            Treinamentos para a segurança da sua equipe, em terra e no mar
-          </h1>
-          <p className="mt-4 max-w-xl text-white/85 print:mt-2 print:max-w-none print:text-ink">
-            Cursos de Normas Regulamentadoras e profissionalizantes para empresas dos setores onshore e offshore{place}.
-          </p>
-          <div className="mt-7 flex flex-wrap gap-3 print:hidden">
-            {wa.available && (
-              <a href={wa.link(whatsappMessage)} target="_blank" rel="noopener noreferrer" className={buttonClasses("accent", "landing")}>
-                <MessageCircle size={17} aria-hidden /> Falar no WhatsApp
-              </a>
-            )}
-            <button type="button" onClick={() => window.print()} disabled={loading} className={buttonClasses("secondary", "landing")}>
-              <Printer size={17} aria-hidden /> Imprimir ou salvar PDF
-            </button>
+        <div className="mx-auto grid max-w-[1100px] items-center gap-10 px-5 py-14 md:grid-cols-2 md:px-10 md:py-20 print:block print:max-w-none print:border-b-2 print:border-orange-500 print:p-0 print:pb-4">
+          <div>
+            <BrandLogo src={company.logoUrl ?? undefined} name={company.name} className="mb-3 hidden h-20 w-auto print:block" />
+            <p className="text-xs font-bold text-white/80 print:hidden">{company.name}</p>
+            <h1 className="mt-3 max-w-2xl text-3xl leading-tight !text-white lg:text-5xl print:mt-1 print:max-w-none print:text-[20pt] print:!text-navy-900">
+              Treinamentos para a segurança da sua equipe, em terra e no mar
+            </h1>
+            <p className="mt-4 max-w-xl text-white/85 print:mt-2 print:max-w-none print:text-ink">
+              Cursos de Normas Regulamentadoras e profissionalizantes para empresas dos setores onshore e offshore{place}.
+            </p>
+            <div className="mt-7 flex flex-wrap gap-3 print:hidden">
+              {wa.available && (
+                <a href={wa.link(whatsappMessage)} target="_blank" rel="noopener noreferrer" className={buttonClasses("accent", "landing")}>
+                  <MessageCircle size={17} aria-hidden /> Falar no WhatsApp
+                </a>
+              )}
+              <button type="button" onClick={() => window.print()} disabled={loading} className={buttonClasses("secondary", "landing")}>
+                <Printer size={17} aria-hidden /> Imprimir ou salvar PDF
+              </button>
+            </div>
           </div>
+          {video && (
+            <div className="print:hidden">
+              <YoutubePlayer
+                src={youtubeEmbedUrl(video, { allowAutoplay: !reducedMotion })}
+                soundSrc={video.autoplay && video.sound && !reducedMotion ? youtubeEmbedUrl(video, { withSound: true }) : undefined}
+                title={video.title || `Vídeo de apresentação da ${company.name}`}
+                repeat={video.loop ? { videoId: video.youtube_id, start: video.start_seconds, end: video.end_seconds } : undefined}
+              />
+            </div>
+          )}
         </div>
       </section>
 
