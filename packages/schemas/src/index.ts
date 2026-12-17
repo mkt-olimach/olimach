@@ -214,3 +214,5 @@ export const publicGalleryRowSchema = z.object({
   height: z.number(),
 });
 export type PublicGalleryRow = z.infer<typeof publicGalleryRowSchema>;
+export { DEFAULT_PORTFOLIO, formatSeconds, parseSeconds, parseYoutubeUrl, portfolioVideoSchema, youtubeEmbedUrl } from "./portfolio";
+export type { PortfolioVideo } from "./portfolio";

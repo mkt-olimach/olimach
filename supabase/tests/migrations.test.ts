@@ -271,6 +271,23 @@ describe("RLS", () => {
     await db.exec(`delete from public.profiles where id = '${SUPER}'; delete from public.company_settings;`);
   });
 
+  it("portfolio: so admin configura o video; o site le pela RPC, e apenas quando esta ativo", async () => {
+    const save = "insert into public.portfolio_settings (youtube_id, start_seconds, end_seconds) values ('dQw4w9WgXcQ', 5, 60) on conflict (singleton) do update set start_seconds = 5";
+    const read = () => as("anon", null, () => q("select * from public.public_portfolio()"));
+    await expect(as("authenticated", SECRETARIA, () => db.query(save))).rejects.toThrow(/row-level security/);
+    await as("authenticated", ADMIN, () => db.query(save));
+    await as("authenticated", ADMIN, () => db.query(save));
+    expect(await as("authenticated", SECRETARIA, () => q("select 1 from public.portfolio_settings"))).toHaveLength(1);
+    expect(await as("anon", null, () => q("select 1 from public.portfolio_settings").catch(() => "negado"))).toBe("negado");
+    expect(await read()).toEqual([{ youtube_id: "dQw4w9WgXcQ", title: "", sound: false, autoplay: true, loop: true, controls: true, start_seconds: 5, end_seconds: 60 }]);
+    expect((await q("select 1 from public.audit_log where entity = 'portfolio_settings'")).length).toBeGreaterThan(0);
+    await expect(db.exec("update public.portfolio_settings set end_seconds = 5")).rejects.toThrow(/check/);
+    await expect(db.exec("update public.portfolio_settings set youtube_id = 'x\"><script>'")).rejects.toThrow(/check/);
+    await db.exec("update public.portfolio_settings set active = false");
+    expect(await read()).toEqual([]);
+    await db.exec("delete from public.portfolio_settings");
+  });
+
   it("galeria: so admin escreve, equipe le e o site le so pela vitrine publica", async () => {
     const insert = "insert into public.gallery_images (path, title, width, height) values ('a.webp', 'Foto A', 800, 600), ('b.webp', 'Foto B', 600, 900)";
     await expect(as("authenticated", SECRETARIA, () => db.query(insert))).rejects.toThrow(/row-level security/);
@@ -383,7 +400,7 @@ describe("RLS", () => {
 
   it("endurecimento: anon sem privilegio de tabela, URLs so http(s), IP confiavel no rate limit", async () => {
     // anon nao tem nem o privilegio de SELECT (antes herdado como padrao nas tabelas novas)
-    for (const table of ["certificate_signers", "company_settings", "gallery_images", "exams", "exam_assignments"]) {
+    for (const table of ["certificate_signers", "company_settings", "gallery_images", "portfolio_settings", "exams", "exam_assignments"]) {
       await expect(as("anon", null, () => db.query(`select 1 from public.${table}`))).rejects.toThrow(/permission denied/);
     }
 
