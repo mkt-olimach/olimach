@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PORTFOLIO, formatSeconds, parseSeconds, parseYoutubeUrl, youtubeEmbedUrl } from "./portfolio";
+import { DEFAULT_PORTFOLIO, EMPTY_PORTFOLIO_TEXTS, defaultPortfolioTexts, formatSeconds, parseSeconds, parseYoutubeUrl, portfolioTextsToSave, resolvePortfolioTexts, youtubeEmbedUrl } from "./portfolio";
 import type { PortfolioVideo } from "./portfolio";
 
 const ID = "dQw4w9WgXcQ";
@@ -78,5 +78,26 @@ describe("youtubeEmbedUrl", () => {
 
   it("sem inicio automatico quando o visitante pede menos movimento", () => {
     expect(params(youtubeEmbedUrl(video({ autoplay: true, sound: true }), { allowAutoplay: false }))).not.toHaveProperty("autoplay");
+  });
+});
+
+describe("textos da apresentacao", () => {
+  const company = { name: "Olimach Consultoria", cityState: "Macaé, RJ" };
+  const defaults = defaultPortfolioTexts(company);
+
+  it("sem cadastro usa os textos padrao, com nome e cidade da empresa", () => {
+    expect(resolvePortfolioTexts(null, company)).toEqual(defaults);
+    expect(defaults.about_title).toBe("Sobre a Olimach Consultoria");
+    expect(defaults.hero_text).toContain("em Macaé, RJ");
+    expect(defaultPortfolioTexts({ name: "X", cityState: "" }).hero_text).toMatch(/offshore\.$/);
+  });
+
+  it("campo vazio volta ao padrao; o preenchido vale", () => {
+    const texts = resolvePortfolioTexts({ ...EMPTY_PORTFOLIO_TEXTS, hero_title: " Novo título ", about_text: "  " }, company);
+    expect(texts).toEqual({ ...defaults, hero_title: "Novo título" });
+  });
+
+  it("texto igual ao padrao e guardado vazio, para acompanhar mudancas no nome da empresa", () => {
+    expect(portfolioTextsToSave({ ...defaults, certificate_title: "Outro" }, company)).toEqual({ ...EMPTY_PORTFOLIO_TEXTS, certificate_title: "Outro" });
   });
 });

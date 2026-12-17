@@ -81,3 +81,53 @@ export function youtubeEmbedUrl(video: PortfolioVideo, { withSound = false, allo
   if (video.end_seconds) params.set("end", String(video.end_seconds));
   return `https://www.youtube-nocookie.com/embed/${video.youtube_id}?${params}`;
 }
+
+/** Linha devolvida por public.public_portfolio_texts(). Campo vazio = texto padrao. */
+export const portfolioTextsSchema = z.object({
+  hero_title: z.string(),
+  hero_text: z.string(),
+  about_title: z.string(),
+  about_text: z.string(),
+  certificate_title: z.string(),
+  certificate_text: z.string(),
+});
+export type PortfolioTexts = z.infer<typeof portfolioTextsSchema>;
+type CompanyNames = { name: string; cityState: string };
+
+/** Mesmos limites da tabela portfolio_texts. */
+export const PORTFOLIO_TEXT_LIMITS: Record<keyof PortfolioTexts, number> = {
+  hero_title: 120,
+  hero_text: 300,
+  about_title: 80,
+  about_text: 600,
+  certificate_title: 80,
+  certificate_text: 600,
+};
+const TEXT_KEYS = Object.keys(PORTFOLIO_TEXT_LIMITS) as Array<keyof PortfolioTexts>;
+const mapTexts = (pick: (key: keyof PortfolioTexts) => string) => Object.fromEntries(TEXT_KEYS.map((key) => [key, pick(key)])) as PortfolioTexts;
+
+export const EMPTY_PORTFOLIO_TEXTS: PortfolioTexts = mapTexts(() => "");
+
+export function defaultPortfolioTexts({ name, cityState }: CompanyNames): PortfolioTexts {
+  const place = cityState ? ` em ${cityState}` : "";
+  return {
+    hero_title: "Treinamentos para a segurança da sua equipe, em terra e no mar",
+    hero_text: `Cursos de Normas Regulamentadoras e profissionalizantes para empresas dos setores onshore e offshore${place}.`,
+    about_title: `Sobre a ${name}`,
+    about_text: `${name} é uma escola de treinamentos${place}. Nosso trabalho é contribuir para uma atuação mais segura, eficiente e preparada, com conteúdo técnico, aplicação prática e foco em prevenção.`,
+    certificate_title: "Certificado que se confere na hora",
+    certificate_text:
+      "Os certificados que emitimos têm QR code e código próprio. Sua empresa confere no site o nome do profissional, o curso, a carga horária, a validade e a situação do certificado.",
+  };
+}
+
+export function resolvePortfolioTexts(saved: PortfolioTexts | null, company: CompanyNames): PortfolioTexts {
+  const defaults = defaultPortfolioTexts(company);
+  return mapTexts((key) => saved?.[key].trim() || defaults[key]);
+}
+
+/** Texto igual ao padrao e guardado vazio: assim continua acompanhando o nome e a cidade da empresa. */
+export function portfolioTextsToSave(texts: PortfolioTexts, company: CompanyNames): PortfolioTexts {
+  const defaults = defaultPortfolioTexts(company);
+  return mapTexts((key) => (texts[key].trim() === defaults[key] ? "" : texts[key].trim()));
+}

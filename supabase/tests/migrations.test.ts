@@ -288,6 +288,18 @@ describe("RLS", () => {
     await db.exec("delete from public.portfolio_settings");
   });
 
+  it("textos da apresentacao: so admin altera; o site le pela RPC; limites no banco", async () => {
+    const save = "insert into public.portfolio_texts (hero_title) values ('Novo') on conflict (singleton) do update set hero_title = excluded.hero_title";
+    await expect(as("authenticated", SECRETARIA, () => db.query(save))).rejects.toThrow(/row-level security/);
+    await as("authenticated", ADMIN, () => db.query(save));
+    await expect(as("anon", null, () => db.query("select 1 from public.portfolio_texts"))).rejects.toThrow(/permission denied/);
+    expect(await as("anon", null, () => q("select * from public.public_portfolio_texts()"))).toEqual([
+      { hero_title: "Novo", hero_text: "", about_title: "", about_text: "", certificate_title: "", certificate_text: "" },
+    ]);
+    await expect(db.query("update public.portfolio_texts set about_text = $1", ["x".repeat(601)])).rejects.toThrow(/check/);
+    await db.exec("delete from public.portfolio_texts");
+  });
+
   it("galeria: so admin escreve, equipe le e o site le so pela vitrine publica", async () => {
     const insert = "insert into public.gallery_images (path, title, width, height) values ('a.webp', 'Foto A', 800, 600), ('b.webp', 'Foto B', 600, 900)";
     await expect(as("authenticated", SECRETARIA, () => db.query(insert))).rejects.toThrow(/row-level security/);
