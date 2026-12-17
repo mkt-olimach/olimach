@@ -32,3 +32,9 @@ Agrupamento e ordem, rótulo de validade, dados exibidos por curso, RPC com vali
 - Navegadores bloqueiam início automático com som: com as duas opções, o vídeo começa mudo e mostra o botão "Ativar som".
 - O banco guarda só o código do vídeo (migração 28). O player usa `youtube-nocookie.com`, único domínio liberado em `frame-src`.
 - Sem vídeo cadastrado, a metade direita mostra só a foto de fundo.
+
+## Textos editáveis (2026-12-17, pedido do cliente)
+
+- Em **Portfólio**: título e texto do topo, de "Sobre a empresa" e de "Certificado" (migração 29, tabela `portfolio_texts`).
+- Campo vazio usa o texto padrão, com o nome e a cidade da empresa. Valem também para a impressão.
+- A página espera os textos do painel antes de mostrá-los, para não trocar de texto na frente do visitante.

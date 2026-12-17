@@ -35,6 +35,7 @@ const entityLabel: Record<string, string> = {
   technical_leads: "Responsável técnico",
   certificate_signers: "Assinatura do certificado",
   portfolio_settings: "Vídeo do portfólio",
+  portfolio_texts: "Textos do portfólio",
   profiles: "Usuário",
 };
 

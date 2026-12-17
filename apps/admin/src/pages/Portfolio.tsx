@@ -5,6 +5,7 @@ import { ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Navigate } from "react-router-dom";
+import { PortfolioTextsForm } from "../components/PortfolioTextsForm";
 import { Field, PageHeader, dbErrorMessage, inputClass } from "../components/ui";
 import { isAdminRole, useAuth } from "../lib/auth";
 import { SITE_URL } from "../lib/site-url";
@@ -58,7 +59,7 @@ function validate(values: Values): { errors: Partial<Record<"url" | "start" | "e
   return { errors, video: { youtube_id: parsed.id, title: title.trim(), sound, autoplay, loop, controls, start_seconds: start ?? 0, end_seconds: end ?? null } };
 }
 
-/** Modulo Portfolio (administradores): video do topo da pagina /apresentacao do site. */
+/** Modulo Portfolio (administradores): video e textos da pagina /apresentacao do site. */
 export function Portfolio() {
   const { profile, loading } = useAuth();
   const toast = useToast();
@@ -122,8 +123,8 @@ export function Portfolio() {
     <div>
       <PageHeader
         title="Portfólio"
-        description="Vídeo exibido no topo da apresentação comercial do site."
-        action={<Badge tone={saved?.active ? "success" : "warning"}>{saved?.active ? "No ar" : "Sem vídeo no ar"}</Badge>}
+        description="Vídeo e textos da apresentação comercial do site."
+        action={<Badge tone={saved?.active ? "success" : "warning"}>{saved?.active ? "Vídeo no ar" : "Sem vídeo no ar"}</Badge>}
       />
       {status === "loading" && <p className="text-sm text-muted">Carregando...</p>}
       {status === "error" && (
@@ -178,7 +179,7 @@ export function Portfolio() {
             {toggle("active", "Exibir na apresentação", "Desmarcado, o vídeo sai da página e a configuração fica guardada.")}
             <div className="flex flex-wrap items-center gap-4">
               <Button type="submit" disabled={busy}>
-                {busy ? "Salvando..." : "Salvar"}
+                {busy ? "Salvando..." : "Salvar vídeo"}
               </Button>
               <a href={`${SITE_URL}/apresentacao`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy-900 hover:underline">
                 Abrir a apresentação <ExternalLink size={14} aria-hidden />
@@ -200,6 +201,7 @@ export function Portfolio() {
           </section>
         </form>
       )}
+      <PortfolioTextsForm />
     </div>
   );
 }

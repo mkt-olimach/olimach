@@ -1,12 +1,12 @@
-import { youtubeEmbedUrl } from "@olimach/schemas";
-import { BrandLogo, YoutubePlayer, buttonClasses } from "@olimach/ui";
+import { resolvePortfolioTexts, youtubeEmbedUrl } from "@olimach/schemas";
+import { BrandLogo, YoutubePlayer, buttonClasses, cn } from "@olimach/ui";
 import { ArrowUpRight, Mail, MapPin, MessageCircle, Phone, Printer } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import type { SiteCourse } from "../content/courses";
 import { useCatalog } from "../lib/catalog";
 import { useCompany, useWhatsapp } from "../lib/company";
-import { usePortfolioVideo } from "../lib/portfolio";
+import { usePortfolio } from "../lib/portfolio";
 import { courseFacts, groupCourses } from "../lib/presentation";
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -42,7 +42,8 @@ export function Presentation() {
   const company = useCompany();
   const wa = useWhatsapp();
   const { courses, loading } = useCatalog();
-  const video = usePortfolioVideo();
+  const { ready, texts: savedTexts, video } = usePortfolio();
+  const texts = resolvePortfolioTexts(savedTexts, company);
   const groups = useMemo(() => groupCourses(courses), [courses]);
   const [qr, setQr] = useState<string | null>(null);
 
@@ -59,7 +60,6 @@ export function Presentation() {
     };
   }, [company.name]);
 
-  const place = company.cityState ? ` em ${company.cityState}` : "";
   const whatsappMessage = `Olá! Vi a apresentação da ${company.name} e gostaria de falar sobre treinamentos para a minha empresa.`;
 
   return (
@@ -67,17 +67,18 @@ export function Presentation() {
       <style>{"@page { size: A4; margin: 13mm 14mm; } @media print { html, body { background: #fff; } }"}</style>
 
       <section className="relative isolate overflow-hidden bg-navy-900 print:overflow-visible print:bg-transparent">
-        <img src="/assets/images/hero-offshore.webp" alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-[64%_center] print:hidden" />
+        {/* scale: o arquivo tem uma moldura clara nas bordas, visivel em telas largas. */}
+        <img src="/assets/images/hero-offshore.webp" alt="" className="absolute inset-0 -z-20 h-full origin-[30%_center] scale-[1.08] w-full object-cover object-[64%_center] print:hidden" />
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-navy-900/95 via-navy-900/85 to-navy-900/50 print:hidden" aria-hidden />
         <div className="mx-auto grid max-w-[1100px] items-center gap-10 px-5 py-14 md:grid-cols-2 md:px-10 md:py-20 print:block print:max-w-none print:border-b-2 print:border-orange-500 print:p-0 print:pb-4">
-          <div>
+          <div className={ready ? "min-w-0" : "invisible"}>
             <BrandLogo src={company.logoUrl ?? undefined} name={company.name} className="mb-3 hidden h-20 w-auto print:block" />
             <p className="text-xs font-bold text-white/80 print:hidden">{company.name}</p>
             <h1 className="mt-3 max-w-2xl text-3xl leading-tight !text-white lg:text-5xl print:mt-1 print:max-w-none print:text-[20pt] print:!text-navy-900">
-              Treinamentos para a segurança da sua equipe, em terra e no mar
+              {texts.hero_title}
             </h1>
-            <p className="mt-4 max-w-xl text-white/85 print:mt-2 print:max-w-none print:text-ink">
-              Cursos de Normas Regulamentadoras e profissionalizantes para empresas dos setores onshore e offshore{place}.
+            <p className="mt-4 max-w-xl whitespace-pre-line text-white/85 print:mt-2 print:max-w-none print:text-ink">
+              {texts.hero_text}
             </p>
             <div className="mt-7 flex flex-wrap gap-3 print:hidden">
               {wa.available && (
@@ -85,7 +86,7 @@ export function Presentation() {
                   <MessageCircle size={17} aria-hidden /> Falar no WhatsApp
                 </a>
               )}
-              <button type="button" onClick={() => window.print()} disabled={loading} className={buttonClasses("secondary", "landing")}>
+              <button type="button" onClick={() => window.print()} disabled={loading || !ready} className={buttonClasses("secondary", "landing")}>
                 <Printer size={17} aria-hidden /> Imprimir ou salvar PDF
               </button>
             </div>
@@ -104,19 +105,17 @@ export function Presentation() {
       </section>
 
       <div className="mx-auto max-w-[1100px] px-5 pb-14 md:px-10 print:p-0">
-        <section className="grid gap-6 py-10 md:grid-cols-2 md:gap-10 print:grid-cols-2 print:gap-6 print:py-4">
+        <section className={cn("grid gap-6 break-words py-10 md:grid-cols-2 md:gap-10 print:grid-cols-2 print:gap-6 print:py-4", !ready && "invisible")}>
           <div>
-            <h2 className="text-2xl text-navy-900 print:text-[13pt]">Sobre a {company.name}</h2>
-            <p className="mt-3 text-sm text-muted print:mt-1 print:text-[9pt] print:text-ink">
-              {company.name} é uma escola de treinamentos{place}. Nosso trabalho é contribuir para uma atuação mais segura, eficiente e
-              preparada, com conteúdo técnico, aplicação prática e foco em prevenção.
+            <h2 className="text-2xl text-navy-900 print:text-[13pt]">{texts.about_title}</h2>
+            <p className="mt-3 whitespace-pre-line text-sm text-muted print:mt-1 print:text-[9pt] print:text-ink">
+              {texts.about_text}
             </p>
           </div>
           <div>
-            <h2 className="text-2xl text-navy-900 print:text-[13pt]">Certificado que se confere na hora</h2>
-            <p className="mt-3 text-sm text-muted print:mt-1 print:text-[9pt] print:text-ink">
-              Os certificados que emitimos têm QR code e código próprio. Sua empresa confere no site o nome do profissional, o curso, a
-              carga horária, a validade e a situação do certificado.
+            <h2 className="text-2xl text-navy-900 print:text-[13pt]">{texts.certificate_title}</h2>
+            <p className="mt-3 whitespace-pre-line text-sm text-muted print:mt-1 print:text-[9pt] print:text-ink">
+              {texts.certificate_text}
             </p>
           </div>
         </section>
